@@ -15,7 +15,7 @@ function startup_class()
 
     addpath(etRoot);                                   % getProjectPaths.m
     addpath(genpath(fullfile(etRoot, "functions")));
-    addpath(genpath(fullfile(etRoot, "setup")));
+    addpath(fullfile(etRoot, "runs", "setup"));      % robot import scripts
     addpath(genpath(fullfile(classRoot, "functions")));
 
     checkShadowing(etRoot, classRoot);
