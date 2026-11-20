@@ -71,9 +71,10 @@ function results = analyzeOpenLoop(sys, info, opts)
     isOsc   = abs(imag(pol)) > opts.ZeroTol;
 
     mode = strings(numel(pol),1);
-    mode(isRigid)           = "rigid-body";
+    mode(isRigid)           = "origin (no restoring force)";
     mode(~isRigid & ~isOsc) = "first-order";
-    mode(isOsc)             = "OSCILLATORY (unexpected)";
+    mode(isOsc)             = "oscillatory";
+    mode(~isRigid & ~isOsc & real(pol) > opts.ZeroTol) = "UNSTABLE (real RHP)";
 
     tau = nan(size(pol));
     tau(~isRigid) = 1 ./ abs(real(pol(~isRigid)));
@@ -151,24 +152,46 @@ function results = analyzeOpenLoop(sys, info, opts)
     if ~opts.Verbose, return; end
 
     % ---- Print ------------------------------------------------------------
+    % The info struct comes from either buildLinearStateSpace (FR3, with
+    % rotor-inertia and damping-frame fields) or buildStateSpaceFromMatrices
+    % (generic, without them). Print whichever fields are present.
     fprintf("\n=== Open-loop characterization: %s ===\n", sys.Name);
     fprintf("  pose q0          : %s rad\n", mat2str(info.q0, 4));
-    fprintf("  damping frame    : %s\n", info.dampingFrame);
-    fprintf("  rotor inertia    : %s\n", string(info.includeRotorInertia));
+    if isfield(info, "dampingFrame")
+        fprintf("  damping frame    : %s\n", info.dampingFrame);
+    end
+    if isfield(info, "includeRotorInertia")
+        fprintf("  rotor inertia    : %s\n", string(info.includeRotorInertia));
+    end
+    if isfield(info, "gravity")
+        fprintf("  gravity included : %s\n", string(info.gravity));
+    end
+    if isfield(info, "ue")
+        fprintf("  trim torque ue   : %s N*m\n", mat2str(info.ue.', 4));
+    end
 
     fprintf("\n  -- Inertia --\n");
-    fprintf("  link diag        : %s\n", mat2str(diag(info.M).', 4));
-    fprintf("  rotor reflected  : %s\n", mat2str(info.rotorReflected, 4));
-    fprintf("  link/rotor ratio : %s\n", mat2str(info.linkOverRotor, 3));
-    fprintf("  off-diag frac    : M %.4f  ->  Mbar %.4f\n", ...
-            info.offDiagFracM, info.offDiagFracMbar);
-    fprintf("  condition number : M %.3e  ->  Mbar %.3e\n", ...
-            info.condM, info.condMbar);
+    fprintf("  M diagonal       : %s\n", mat2str(diag(info.M).', 4));
+    if isfield(info, "rotorReflected")
+        fprintf("  rotor reflected  : %s\n", mat2str(info.rotorReflected, 4));
+        fprintf("  link/rotor ratio : %s\n", mat2str(info.linkOverRotor, 3));
+        fprintf("  off-diag frac    : M %.4f  ->  Mbar %.4f\n", ...
+                info.offDiagFracM, info.offDiagFracMbar);
+        fprintf("  condition number : M %.3e  ->  Mbar %.3e\n", ...
+                info.condM, info.condMbar);
+    else
+        fprintf("  off-diag frac    : %.4f\n", info.offDiagFracM);
+        fprintf("  condition number : %.3e\n", info.condM);
+    end
+    if isfield(info, "Kg")
+        fprintf("  Kg diagonal      : %s  N*m/rad\n", mat2str(diag(info.Kg).', 4));
+        fprintf("  signed wn (undamped) : %s  rad/s\n", mat2str(info.wnSigned, 4));
+    end
 
     fprintf("\n  -- Modes --\n");
     disp(results.poleTable);
 
-    fprintf("  rigid-body modes : %d of %d\n", results.nRigidBody, 2*n);
+    fprintf("  origin poles     : %d of %d\n", results.nRigidBody, 2*n);
     fprintf("  origin mult      : algebraic %d, geometric %d\n", ...
             results.originAlgMult, results.originGeoMult);
 
@@ -189,10 +212,14 @@ function results = analyzeOpenLoop(sys, info, opts)
 
     fprintf("\n  VERDICT: %s\n\n", results.stability);
 
-    if any(isOsc)
+    if any(isOsc) && isfield(info, "Kg") && norm(info.Kg) < 1e-12
         warning("analyzeOpenLoop:unexpectedOscillation", ...
-            "Complex poles found. With no gravity and no joint stiffness " + ...
-            "this should not occur -- check Mbar symmetry and D definiteness.");
+            "Complex poles found with Kg = 0. With no stiffness this " + ...
+            "should not occur -- check M symmetry and D definiteness.");
+    elseif any(isOsc) && ~isfield(info, "Kg")
+        warning("analyzeOpenLoop:unexpectedOscillation", ...
+            "Complex poles found. For a gravity-free, stiffness-free " + ...
+            "model this should not occur -- check Mbar symmetry and D.");
     end
 
 end
