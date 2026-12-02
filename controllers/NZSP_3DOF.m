@@ -80,20 +80,20 @@ y_m_rad = deg2rad(y_m);
 x_k     = [pi/180 * x_k(1:6); x_k(7:9)];
 
 Q = eye(9);
-Q(1,1) = 30; % theta1
-Q(2,2) = 100; % theta2
-Q(3,3) = 40; % theta3
-Q(4,4) = 1; % theta1Dot
-Q(5,5) = 1; % theta2Dot
-Q(6,6) = 1; % theta3Dot
-Q(7,7) = 1; % tau1
+Q(1,1) = 78; % theta1
+Q(2,2) = 31400; % theta2
+Q(3,3) = 790; % theta3
+Q(4,4) = 0.5; % theta1Dot
+Q(5,5) = 295; % theta2Dot
+Q(6,6) = 10.5; % theta3Dot
+Q(7,7) = 0.5; % tau1
 Q(8,8) = 1; % tau2
-Q(9,9) = 1; % tau3
+Q(9,9) = 2; % tau3
 
 R = eye(3);
-R(1,1) = 1; % tau1 command
-R(2,2) = 1; % tau2 command
-R(3,3) = 1; % tau3 command
+R(1,1) = 0.5; % tau1 command
+R(2,2) = 6.5; % tau2 command
+R(3,3) = 0.5; % tau3 command
 
 stepSize = 0.01;
 t0_s = 0;
@@ -102,59 +102,10 @@ tf_s = 8;
 % =======================
 %     Control Logic
 % =======================
-
-% Compute discrete matrices for controller
-[PHI_T, GAM_T] = c2d(A_aug, B_aug, T_s);
-n = size(PHI_T, 1);
-[PI12, PI22] = qpmcalc(PHI_T - eye(n), GAM_T, H, D);
-
-x_str = PI12 * y_m_rad;                % trim state  x*
-u_str = PI22 * y_m_rad;                % trim control u*
-yStar = (C_log * x_str + D_log * u_str)';
-
-[K, Qhat, Rhat, M, P, E] = lqrdjv(A_aug, B_aug, Q, R, T_s);
-
-% Precompute the nonZero added term to u once:
-N = (PI22 + K * PI12) * y_m_rad;
-
-% Set initial conditions for simulation frame
-u_k = N - (K * x_k);
-t = t0_s;
-y = (C_log * x_k + D_log * u_k )';
-
-
-% =======================
-% TOP OF SIMULATION FRAME
-% =======================
-
-% Setup simulation frame
-frames      = (tf_s - t0_s) / stepSize;
-hold_ct = 0;
-ct_max = round(T_s / stepSize);
-% Compute discrete matrices for simulator
-[PHI_step, GAM_step] = c2d(A_aug, B_aug, stepSize);
-
-
-for i = 1 : frames
-    % ZOH
-    if hold_ct == ct_max
-        u_k = N - K * x_k;
-        hold_ct = 0;
-    end
-
-    % Step forward CL system
-    x_kp1 = PHI_step * x_k + GAM_step * u_k;
-    y = [y; (C_log * x_kp1 + D_log * u_k)'];
-    t = [t; i * stepSize];
-
-    % update hold count
-    hold_ct = hold_ct + 1;
-    x_k = x_kp1;    
-% ==========================
-% BOTTOM OF SIMULATION FRAME
-% ==========================
-
-end
+% Design model and simulated plant are passed separately. Nominal: same model
+% for both. Mismodeled-mass version: pass A_true_aug, B_true_aug as the plant.
+[t, y, K, PI12, PI22, E, yStar] = runNZSP(A_aug, B_aug, A_aug, B_aug, H, D, C_log, D_log, ...
+                                          Q, R, T_s, x_k, y_m_rad, stepSize, t0_s, tf_s);
 
 % ==========================
 %         Plotting
@@ -180,10 +131,16 @@ limStr = sprintf(['$|\\tau|_{max} = [%.1f, %.1f, %.1f]$ N$\\cdot$m (lim $[%g, %g
                   '$|\\dot\\tau|_{max} = [%.0f, %.0f, %.0f]$ N$\\cdot$m/s (lim $[%g, %g, %g]$)'], ...
                   tauMaxAb, tauMax_Nm', tauDotMx, tauDotMax_Nmps');
 
-titleStr = [{sprintf('NZSP: %s, $T = %.2f$ s, $\\tau_{act} = %.2f$ s', cmdStr, T_s, tau_s)}, ...
-            mStr, {limStr}];
+% Flag (not enforce) actuator limits: is the ideal result physically achievable?
+lim.Tmax  = tauMax_Nm;
+lim.dTmax = tauDotMax_Nmps;
+[limFlag, limMsg] = checkLimits(y, lim, ue);
 
-plot3DOF(t, y, yStar, ue, tauMax_Nm, tauDotMax_Nmps, titleStr, 3);
+titleStr = [{sprintf('NZSP: %s, $T = %.2f$ s, $\\tau_{act} = %.2f$ s', cmdStr, T_s, tau_s)}, ...
+            mStr, {limStr}, {limMsg}];
+
+plot3DOF(t, y, yStar, ue, tauMax_Nm, tauDotMax_Nmps, titleStr, 3, limFlag);
+saveFigSVG(3, mfilename);
 
 % print the trim the QPM produced
 fprintf('\n===== NZSP trim =====\n');
@@ -194,12 +151,66 @@ fprintf('tau* abs [N*m] = %9.3f %9.3f %9.3f\n', yStar(10:12) + ue');
 printModes(polesToModes(log(E)/T_s), sprintf('NZSP Closed-Loop, T = %.2f s', T_s), tau_s);
 
 
-function plot3DOF(t, y, yStar, ue, tauMax, tauDotMax, titleStr, figNum)
+function [t, y, K, PI12, PI22, E, yStar] = runNZSP(A_aug, B_aug, A_plant, B_plant, H, D, ...
+                                                   C_log, D_log, Q, R, T_s, x_k, y_m_rad, ...
+                                                   stepSize, t0_s, tf_s)
+    [PHI_T, GAM_T] = c2d(A_aug, B_aug, T_s);
+    n = size(PHI_T, 1);
+    [PI12, PI22] = qpmcalc(PHI_T - eye(n), GAM_T, H, D);
+
+    x_str = PI12 * y_m_rad;                % trim state  x*
+    u_str = PI22 * y_m_rad;                % trim control u*
+    yStar = (C_log * x_str + D_log * u_str)';
+
+    [K, ~, ~, ~, ~, E] = lqrdjv(A_aug, B_aug, Q, R, T_s);
+
+    % Precompute the nonZero added term to u once:
+    N = (PI22 + K * PI12) * y_m_rad;
+
+    % Set initial conditions for simulation frame
+    u_k = N - (K * x_k);
+    t = t0_s;
+    y = (C_log * x_k + D_log * u_k)';
+
+    % =======================
+    % TOP OF SIMULATION FRAME
+    % =======================
+
+    % Setup simulation frame
+    frames  = round((tf_s - t0_s) / stepSize);
+    hold_ct = 0;
+    ct_max  = round(T_s / stepSize);
+    % Compute discrete matrices for simulator (the plant)
+    [PHI_step, GAM_step] = c2d(A_plant, B_plant, stepSize);
+
+    for i = 1 : frames
+        % ZOH
+        if hold_ct == ct_max
+            u_k = N - K * x_k;
+            hold_ct = 0;
+        end
+
+        % Step forward CL system
+        x_kp1 = PHI_step * x_k + GAM_step * u_k;
+        y = [y; (C_log * x_kp1 + D_log * u_k)'];
+        t = [t; i * stepSize];
+
+        % update hold count
+        hold_ct = hold_ct + 1;
+        x_k = x_kp1;
+    % ==========================
+    % BOTTOM OF SIMULATION FRAME
+    % ==========================
+    end
+end
+
+function plot3DOF(t, y, yStar, ue, tauMax, tauDotMax, titleStr, figNum, limFlag)
 % Same style as plotNZSP for the 3-DOF arm. Black dashed = QPM trim.
 % y columns: 1-3 theta [deg] | 4-6 thetaDot [deg/s] | 7-9 dTau [N*m]
 %            10-12 dTau_c [N*m] | 13-15 dTauDot [N*m/s]
+    if limFlag, cFlag = [0.85 0 0]; else, cFlag = [0 0.5 0]; end   % red = limits exceeded
     figure(figNum); clf;
-    sgtitle(titleStr, 'Interpreter', 'latex', 'FontSize', 10)
+    sgtitle(titleStr, 'Interpreter', 'latex', 'FontSize', 10, 'Color', cFlag)
 
     % ---- joint angles (left column) with rise/settle markers ----
     for j = 1:3
@@ -283,4 +294,79 @@ function printModes(modes, titleStr, tau_act)
         fprintf('%11.4f %+11.4fj %12.4f %10.4f %12.4f\n', ...
             real(l), imag(l), modes.wn_rad_s(i), modes.zeta(i), modes.tau_s(i));
     end
+end
+
+function [limFlag, limMsg] = checkLimits(y, act, ue)
+% Flags (does NOT enforce) actuator limit violations so the designer can
+% tell whether the ideal, unconstrained simulation is physically achievable.
+% y columns: 7-9 torque state, 10-12 torque command, 13-15 torque rate (perturbations)
+    tauAct = abs(y(:,7:9)   + ue');                % total actual torque
+    tauCmd = abs(y(:,10:12) + ue');                % total commanded torque
+    pkTau  = max([tauAct; tauCmd], [], 1)';        % peak of either, per joint
+    pkRate = max(abs(y(:,13:15)), [], 1)';         % peak torque rate, per joint
+    overTau  = pkTau  > act.Tmax;
+    overRate = pkRate > act.dTmax;
+    limFlag  = any(overTau) || any(overRate);
+
+    fprintf('\n===== Actuator limit check (not enforced) =====\n');
+    for j = 1:3
+        fprintf('Joint %d: |tau|max = %7.2f N*m (limit %g)%s | |tau_dot|max = %8.2f N*m/s (limit %g)%s\n', ...
+            j, pkTau(j), act.Tmax(j), flagStr(overTau(j)), pkRate(j), act.dTmax(j), flagStr(overRate(j)));
+    end
+
+    if limFlag
+        parts = {};
+        for j = find(overTau)'
+            parts{end+1} = sprintf('$|\\tau_%d| = %.1f > %g$', j, pkTau(j), act.Tmax(j)); %#ok<AGROW>
+        end
+        for j = find(overRate)'
+            parts{end+1} = sprintf('$|\\dot\\tau_%d| = %.0f > %g$', j, pkRate(j), act.dTmax(j)); %#ok<AGROW>
+        end
+        limMsg = ['WARNING, limits exceeded (not physically achievable): ', strjoin(parts, ', ')];
+        warning('Actuator limits exceeded: unconstrained result is not physically achievable.');
+    else
+        limMsg = 'All actuator torque and rate limits satisfied (physically consistent)';
+        fprintf('All actuator limits satisfied: result is physically consistent.\n');
+    end
+end
+
+function s = flagStr(tf)
+    if tf, s = '  <-- EXCEEDED'; else, s = ''; end
+end
+function outFile = saveFigSVG(fig, name)
+%SAVEFIGSVG Save a figure as a vector SVG in the repo's results folder.
+%
+%   saveFigSVG              saves the current figure as results/figure_N.svg
+%   saveFigSVG(fig)         saves FIG (handle or figure number)
+%   saveFigSVG(fig, name)   saves as results/<name>.svg
+%
+%   The results folder is found relative to this file
+%   (<repo>/results), so it works from any working directory.
+
+    if nargin < 1 || isempty(fig), fig = gcf; end
+    if isnumeric(fig), fig = figure(fig); end
+
+    if nargin < 2 || strlength(string(name)) == 0
+        if ~isempty(fig.Name)
+            name = fig.Name;
+        else
+            name = sprintf('figure_%d', fig.Number);
+        end
+    end
+    name = regexprep(char(name), '\.svg$', '', 'ignorecase');
+    name = regexprep(name, '[<>:"/\\|?*\s]+', '_');   % filename-safe
+
+    repoRoot = fileparts(fileparts(mfilename('fullpath')));
+    outDir   = fullfile(repoRoot, 'results');
+    if ~isfolder(outDir), mkdir(outDir); end
+    outFile  = fullfile(outDir, [name '.svg']);
+
+    drawnow;
+    set(fig, 'PaperPositionMode', 'auto');
+    try
+        print(fig, outFile, '-dsvg', '-vector');     % R2022b+
+    catch
+        print(fig, outFile, '-dsvg', '-painters');   % older releases
+    end
+    fprintf('Figure saved: %s\n', outFile);
 end
