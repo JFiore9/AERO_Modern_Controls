@@ -10,22 +10,22 @@ set(groot,'defaultAxesTickLabelInterpreter','latex')
 A = [0, 0, 0, 1, 0, 0;
     0, 0, 0, 0, 1, 0;
     0, 0, 0, 0, 0, 1;
-    0, 0, 0, -11.6478, 0, 0;
-    0, 35.8124, -0.2987, 0, -1.6947, 0.8804;
-    0, -21.6222, -2.8616, 0, 0.8804, -8.6811];
+    0, 0, 0, -1.2227, 0, 0;
+    0, 9.2708, 4.6735, 0, -1.7079, 2.5928;
+    0, -57.5086, -50.5296, 0, 2.5928, -12.1597];
 B = [0, 0, 0;
     0, 0, 0;
     0, 0, 0;
-    23.2956, 0, 0;
-    0, 3.3894, -1.7609;
-    0, -1.7609, 17.3622];
+    2.4454, 0, 0;
+    0, 3.4158, -5.1855;
+    0, -5.1855, 24.3195];
 C = eye(6);
 D = zeros(6,3);
 
 % Initial state
-theta1Initial_deg = 30;
-theta2Initial_deg = 30;
-theta3Initial_deg = 30;
+theta1Initial_deg = 5;
+theta2Initial_deg = 5;
+theta3Initial_deg = 2;
 theta1DotInitial_degps = 0;
 theta2DotInitial_degps = 0;
 theta3DotInitial_degps = 0;
@@ -36,13 +36,13 @@ x_k = [deg2rad([theta1Initial_deg; theta2Initial_deg; theta3Initial_deg; ...
                 theta1DotInitial_degps; theta2DotInitial_degps; theta3DotInitial_degps]); ...
        tau1Initial_Nm; tau2Initial_Nm; tau3Initial_Nm];
 
-T_s = 0.05;                            % Sample Time 
+T_s = 0.002;                            % Sample Time 
 
 % Include actuators
-act.tau = .1;                          % [s] first order time constant
+act.tau = 0.005;                    % [s] first order time constant (conservative vs. FR3 ~2 ms command latency)
 act.Tmax  = [10; 30; 15];              % [N*m] 
-act.dTmax = [50; 150; 75];             % [N*m/s] 
-ue        = [0; -0.2527; -2.9373];     % [N*m] holding torque
+act.dTmax = [1000; 1000; 1000];     % [N*m/s] (FR3 joint torque-rate limit)
+ue        = [0; 12.2034; 1.2989];     % [N*m] holding torque
 
 % Augmented Model
 A_aug = [A, B; zeros(3,6), -eye(3)/act.tau];
@@ -69,9 +69,9 @@ R(1,1) = 1.5;   % tau1 command
 R(2,2) = 160;   % tau2 command   
 R(3,3) = 54;   % tau3 command   
 
-stepSize = 0.01;
+stepSize = 0.001;
 t0_s = 0;
-tf_s = 2;
+tf_s = 8;
 
 [t, y, K, Qhat, Rhat, M, P, E] = runSDR(A_aug, B_aug, C_log, D_log, ...
     Q, R, T_s, x_k, zeros(9,1), act, stepSize, t0_s, tf_s, ue);
@@ -84,17 +84,23 @@ y_m   = zeros(3,1);
 % ==========================
 
     
-jn = {'\theta_1', '\theta_2', '\theta_3'};
-cmdStr = strjoin(arrayfun(@(j) sprintf('$%s = %.0f^\\circ$', jn{j}, y_m(j)), ...
-                 1:3, 'UniformOutput', false), ', ');
+prm = arm3Params();
+qe  = [0; 0.122803; -1.236478];               % Pick pose [rad]
+band = 5e-3;                             % [m] settling half-width
+dp   = taskPos3DOF(y, qe, prm);
+ax   = 'xyz';
 
-mStr = cell(1, 3);
+cmdStr = sprintf('$\\Delta p^* = [%.0f, %.0f, %.0f]$ mm', 1e3*y_m);
+mStr = cell(1, 4);
 for j = 1:3
-    m = trackMetrics(t, y(:,j), y(1,j), yStar(j));
-    mStr{j} = sprintf(['$%s$: $T_{R(90\\%%)} = %.2f$ s, $T_{S(\\pm 2\\%%)} = %.2f$ s, ', ...
-                       'OS $= %.1f\\%%$, $e_{ss} = %.2g^\\circ$'], ...
-                      jn{j}, m.TR, m.TS, m.overshoot_pct, m.ss_err);
+    m = trackMetrics(t, dp(:,j), dp(1,j), y_m(j), band);
+    mStr{j} = sprintf(['$\\Delta %s$: $T_{R(90\\%%)} = %.2f$ s, $T_{S(\\pm %g\\,mm)} = %.2f$ s, ', ...
+                       'OS $= %.1f\\%%$, $e_{ss} = %.2g$ mm'], ...
+                      ax(j), m.TR, 1e3*band, m.TS, m.overshoot_pct, 1e3*m.ss_err);
 end
+eN = vecnorm(dp - y_m', 2, 2);           % 3-D position error [m]
+mE = trackMetrics(t, eN, eN(1), 0, band);
+mStr{4} = sprintf('$\\|\\Delta p - \\Delta p^*\\|$: $T_{S(%g\\,mm)} = %.2f$ s', 1e3*band, mE.TS);
 
 tauAbs   = y(:,7:9) + ue';                       % absolute torque = holding + perturbation
 tauMaxAb = max(abs(tauAbs));
@@ -106,13 +112,14 @@ limStr = sprintf(['$|\\tau|_{max} = [%.1f, %.1f, %.1f]$ N$\\cdot$m (lim $[%g, %g
 % Flag (not enforce) actuator limits: is the ideal result physically achievable?
 [limFlag, limMsg] = checkLimits(y, act, ue);
 
-titleStr = [{sprintf('SDR: %s, $T = %.2f$ s, $\\tau_{act} = %.2f$ s', cmdStr, T_s, act.tau)}, ...
+titleStr = [{sprintf('SDR: %s, $T = %g$ s, $\\tau_{act} = %g$ s', cmdStr, T_s, act.tau)}, ...
             mStr, {limStr}, {limMsg}];
 
-plot3DOF(t, y, yStar, ue, act.Tmax, act.dTmax, titleStr, 3, limFlag);
-saveFigSVG(3, mfilename);
+plot3DOF(t, y, yStar, ue, act.Tmax, act.dTmax, titleStr, 3, limFlag, ...
+         struct('dp', dp, 'dpTarget', y_m, 'band', band));
+saveFigSVG(3, mfilename, 'task_space');
 
-printModes(polesToModes(log(E)/T_s), sprintf('SDR Closed-Loop, T = %.2f s', T_s), act.tau);
+printModes(polesToModes(log(E)/T_s), sprintf('SDR Closed-Loop, T = %g s', T_s), act.tau);
 
 
 

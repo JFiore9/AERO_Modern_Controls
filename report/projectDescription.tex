@@ -1,0 +1,1644 @@
+%=======================================================================
+%  Problem Definition: 3-DOF Articulated Manipulator
+%  Dynamics derivation through linearized state-space form
+%
+%  Compile with pdfLaTeX.
+%=======================================================================
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{siunitx}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\usepackage{enumitem}
+
+% --- Notation shortcuts -----------------------------------------------
+\newcommand{\nhat}[1]{\hat{\bm{n}}_{#1}}
+\newcommand{\ahat}[1]{\hat{\bm{a}}_{#1}}
+\newcommand{\bhat}[1]{\hat{\bm{b}}_{#1}}
+\newcommand{\chat}[1]{\hat{\bm{c}}_{#1}}
+\newcommand{\Nframe}{\mathcal{N}}
+\newcommand{\Aframe}{\mathcal{A}}
+\newcommand{\Bframe}{\mathcal{B}}
+\newcommand{\Cframe}{\mathcal{C}}
+\newcommand{\angvel}[2]{\bm{\omega}_{#1/#2}}
+\newcommand{\pos}[2]{\bm{r}_{#1/#2}}
+\newcommand{\cL}{\mathcal{L}}
+\newcommand{\cF}{\mathcal{F}}
+\newcommand{\qvec}{\bm{q}}
+\newcommand{\xvec}{\bm{x}}
+\newcommand{\uvec}{\bm{u}}
+\newcommand{\tauvec}{\bm{\tau}}
+\newcommand{\Mmat}{\bm{M}}
+\newcommand{\Cmat}{\bm{C}}
+\newcommand{\Gvec}{\bm{G}}
+\newcommand{\Dv}{\bm{D}_v}
+\newcommand{\Izz}{I_{zz}}
+
+% Trig shorthand
+\newcommand{\sii}{s_2}
+\newcommand{\cii}{c_2}
+\newcommand{\siii}{s_{23}}
+\newcommand{\ciii}{c_{23}}
+
+\title{\textbf{Problem Definition:}\\
+Dynamics and Linearized State-Space Model of a\\
+Three-Degree-of-Freedom Articulated Manipulator}
+\author{Justin Fiore}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This document develops the rigid-body dynamics of a three-degree-of-freedom
+articulated manipulator from first principles and reduces them to a linear
+time-invariant state-space model suitable for control design. The arm consists
+of a vertical base link rotating about the vertical axis and two pitching links
+rotating about a common horizontal axis. Equations of motion are obtained by
+Lagrange's method, collected into the standard manipulator form
+$\Mmat(\qvec)\ddot{\qvec} + \Cmat(\qvec,\dot{\qvec})\dot{\qvec} + \Gvec(\qvec) = \tauvec$,
+and linearized about an equilibrium configuration. Modeling assumptions are
+stated explicitly, and the rationale for each major modeling decision is given
+so that the limitations of the resulting model are traceable.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=======================================================================
+\section{Model Selection and Rationale}
+%=======================================================================
+
+\subsection{Choice of System}
+
+The system studied is a three-degree-of-freedom (3-DOF) articulated
+manipulator: a base joint rotating about the vertical axis, followed by two
+joints rotating about a common horizontal axis. This is the classical
+\emph{elbow} or \emph{articulated} geometry and corresponds to the first three
+joints of most industrial manipulators. The system is shown in
+Figure~\ref{fig:Manipulator Drawing}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{SystemFig.png}
+    \caption{3 DOF Manipulator}
+    \label{fig:Manipulator Drawing}
+\end{figure}
+
+This system was selected over a higher-degree-of-freedom industrial arm for
+three reasons.
+
+\paragraph{Square Jacobian.} With three joints and three task-space position
+coordinates, the manipulator Jacobian $\bm{J}(\qvec) \in \mathbb{R}^{3\times3}$
+is square. For set-point control in task space, the trim equation
+\begin{equation}
+\begin{bmatrix} \bm{\Phi} - \bm{I} & \bm{\Gamma} \\ \bm{H} & \bm{D} \end{bmatrix}
+\begin{bmatrix} \xvec^* \\ \uvec^* \end{bmatrix}
+=
+\begin{bmatrix} \bm{0} \\ \bm{y}^* \end{bmatrix}
+\label{eq:trim}
+\end{equation}
+is square and admits a unique solution away from singularities. A redundant
+manipulator ($n > 3$ joints) renders Eq.~\eqref{eq:trim} underdetermined,
+requiring minimum-norm redundancy resolution that obscures the control problem
+without adding to it.
+
+\paragraph{Analytically verifiable dynamics.} With links modeled as uniform
+solid cylinders, the inertia tensors follow in closed form and the complete
+mass matrix can be derived by hand. This permits an independent cross-check
+against a numerically constructed model (Section~\ref{sec:validation}),
+validating both the derivation and its software implementation. A model built
+from a published robot description file offers no such check, since its
+inertial parameters are opaque.
+
+\paragraph{Parameter transparency.} Every physical parameter in this model is
+either chosen or derived from a stated closed-form expression. There are no
+undocumented quantities.
+
+\subsection{Scope and Limitations}
+
+The model positions the end effector in $\mathbb{R}^3$ but provides no control
+of its orientation; three actuated degrees of freedom cannot independently
+specify a six-dimensional pose. This is accepted for the present work, whose
+objective is controller development rather than manipulation planning. The
+methods developed here extend to a redundant manipulator with the addition of
+minimum-norm redundancy resolution in Eq.~\eqref{eq:trim}.
+
+%=======================================================================
+\section{Assumptions}
+\label{sec:assumptions}
+%=======================================================================
+
+The following assumptions are made throughout. Each is stated with its
+justification so that the consequences of relaxing it can be traced.
+
+\begin{enumerate}[label=\textbf{A\arabic*.},leftmargin=*]
+
+\item \textbf{Rigid links.} Links are perfectly rigid; joint and structural
+compliance are neglected. A physical manipulator with harmonic-drive
+transmissions exhibits joint resonances typically in the
+\SIrange{10}{100}{\hertz} band, which this model cannot represent. This is the
+first effect expected to limit achievable closed-loop bandwidth on hardware.
+
+\item \textbf{Uniform solid cylindrical links.} Each link is a homogeneous
+right circular cylinder. The inertia tensor is therefore exactly diagonal in
+the link's principal frame, with no products of inertia and with the center of
+mass on the geometric centerline. A physical link carrying motors, cabling, and
+mounting hardware would exhibit neither property.
+
+\item \textbf{Ideal massless actuators.} Joint torques are supplied by
+idealized actuators having no mass, volume, or internal dynamics. Specifically,
+rotor inertia and the associated reflected term $N^2 J_m$ are neglected, as is
+the stator reaction torque $-N J_m \ddot{q}_i$. Inter-link inertial coupling is
+retained in full through $\Mmat(\qvec)$ and $\Cmat(\qvec,\dot{\qvec})$; this is
+a distinct effect and is not affected by the actuator idealization.
+
+This assumption is \emph{not} negligible in general. For a geared manipulator
+the reflected rotor inertia $N^2 J_m$ can dominate link inertia at the distal
+joints and substantially improves the conditioning of $\Mmat$. It is omitted
+here to keep the hand derivation purely rigid-body. Its inclusion requires only
+the addition of a constant diagonal matrix to $\Mmat$.
+
+\item \textbf{First-order actuator dynamics.} Each joint torque follows its
+command through a first-order lag with time constant $\tau_{act}$
+(Section~\ref{sec:actuator}). The lag does not represent the motor's
+electrical time constant $\tau_e = L/R$, which is of order
+\SI{e-4}{\second} and is neglected. It represents the drive's closed-loop
+torque response together with command filtering and communication latency,
+which together are of order milliseconds. Higher-order drive dynamics and pure
+time delay are not modeled; the first-order lag is chosen slow enough to bound
+them.
+
+Actuator torque saturation and torque-rate limits are static nonlinearities
+absent from this model. They do not affect $\bm{A}$ or $\bm{B}$ but are the
+mechanism by which integrator windup occurs in controllers employing integral
+action.
+
+\item \textbf{Viscous friction only.} Joint friction is modeled as linear
+viscous damping $\Dv = \mathrm{diag}(d_1,d_2,d_3)$. Coulomb friction is
+omitted: the term $f_c\,\mathrm{sgn}(\dot q)$ is discontinuous precisely at the
+equilibrium velocity $\dot{\qvec}_e = \bm{0}$ and therefore cannot be
+linearized, although it would dominate the low-velocity behavior of a physical
+arm and is the mechanism behind stick-slip limit cycling under integral
+control. Stribeck and load-dependent friction effects are likewise omitted.
+
+No identified friction value exists for this idealized arm. The coefficients
+$d_i$ are therefore assumed, and open-loop results are reported over a range of
+$d$, since $\Dv$ sets all damping in the linearized model. For a physical
+system these coefficients would be obtained by constant-velocity identification
+rather than from manufacturer datasheets, which report only lumped no-load
+values at rated conditions.
+
+\item \textbf{Payload restricted to the pitch plane.} When a payload is
+present (Section~\ref{sec:payload}), its center of mass is assumed to lie on
+the forearm axis $\chat{1}$, and its principal axes are assumed aligned with
+the forearm frame $\Cframe$. This preserves the block-diagonal structure of
+$\Mmat(\qvec)$. A center-of-mass offset perpendicular to the pitch plane, or
+products of inertia $I_{12}$ or $I_{23}$ in frame $\Cframe$, introduces
+yaw--pitch inertial coupling and is outside the scope of this model.
+
+\item \textbf{Fixed base.} The manipulator base is rigidly attached to an
+inertial frame. Reaction forces and moments transmitted to the base are not
+modeled.
+
+\item \textbf{Uniform gravity.} Gravitational acceleration is constant,
+$g = \SI{9.81}{\meter\per\second\squared}$, directed along $-\nhat{3}$.
+
+\end{enumerate}
+
+%=======================================================================
+\section{Kinematics}
+%=======================================================================
+
+\subsection{Frames and Generalized Coordinates}
+
+Four reference frames are defined:
+\begin{align}
+\Nframe &= \{O,\ \nhat{1},\ \nhat{2},\ \nhat{3}\} && \text{inertial}\\
+\Aframe &= \{O,\ \ahat{1},\ \ahat{2},\ \ahat{3}\} && \text{base link (link 1)}\\
+\Bframe &= \{A,\ \bhat{1},\ \bhat{2},\ \bhat{3}\} && \text{upper arm (link 2)}\\
+\Cframe &= \{B,\ \chat{1},\ \chat{2},\ \chat{3}\} && \text{forearm (link 3)}
+\end{align}
+with $\nhat{3} = \ahat{3}$, $\ahat{2} = \bhat{2}$, and $\bhat{2} = \chat{2}$.
+Point $O$ is the base, $A$ the shoulder joint at height $\ell_1$, $B$ the
+elbow, and $E$ the end effector.
+
+The generalized coordinates are the three relative joint angles
+\begin{equation}
+\qvec = \begin{bmatrix} \theta_1 & \theta_2 & \theta_3 \end{bmatrix}^T,
+\end{equation}
+where $\theta_1$ is base yaw about $\ahat{3}$, $\theta_2$ is shoulder pitch
+measured from horizontal, and $\theta_3$ is elbow pitch measured from the
+extension of link 2.
+
+\paragraph{Why relative angles.} Relative coordinates are used rather than
+angles measured from a fixed horizontal. Joint encoders measure relative
+angles, and the actuator torque $\tau_j$ is conjugate to $\dot q_j$, so the
+generalized force is simply $Q_j = \tau_j$ with no coupling. Absolute angles
+simplify the kinetic energy but produce a generalized force $\bm{Q} =
+\bm{J}^T\tauvec$ with off-diagonal structure, since a joint torque acts between
+two bodies and therefore enters two equations. Relative coordinates also match
+the convention of standard robotics software, permitting the numerical
+cross-check of Section~\ref{sec:validation}.
+
+\subsection{Basis Relations}
+
+The frames are related by
+\begin{align}
+\bhat{1} &= \cii\,\ahat{1} + \sii\,\ahat{3}, &
+\bhat{3} &= -\sii\,\ahat{1} + \cii\,\ahat{3}, \\
+\chat{1} &= c_3\,\bhat{1} + s_3\,\bhat{3}, &
+\chat{3} &= -s_3\,\bhat{1} + c_3\,\bhat{3},
+\end{align}
+with the inverse relation
+\begin{equation}
+\ahat{3} = \sii\,\bhat{1} + \cii\,\bhat{3}
+= \siii\,\chat{1} + \ciii\,\chat{3},
+\label{eq:a3inC}
+\end{equation}
+where the shorthand $c_i \equiv \cos\theta_i$, $s_i \equiv \sin\theta_i$,
+$c_{23} \equiv \cos(\theta_2+\theta_3)$, $s_{23} \equiv \sin(\theta_2+\theta_3)$
+is used throughout.
+
+\paragraph{Note on angle addition.} The arguments of $c_{23}$ and $s_{23}$ add
+because joints 2 and 3 rotate about the \emph{same} axis, $\ahat{2} = \bhat{2}$.
+Substituting the basis relations gives
+\begin{equation}
+\chat{1} = (c_2c_3 - s_2s_3)\ahat{1} + (s_2c_3 + c_2s_3)\ahat{3}
+= c_{23}\,\ahat{1} + s_{23}\,\ahat{3},
+\end{equation}
+in which the products collapse by the angle-sum identity. This would not occur
+for rotations about perpendicular axes, which is why $\theta_1$ never enters
+such a sum.
+
+\subsection{Angular Velocities}
+
+Relative angular velocities follow from the basis relations. The relation
+$\bhat{1} = \cii\,\ahat{1} + \sii\,\ahat{3}$ tips $\ahat{1}$ toward $+\ahat{3}$
+for positive $\theta_2$; since $\ahat{2}\times\ahat{1} = -\ahat{3}$ for a
+right-handed triad, this corresponds to rotation about $-\ahat{2}$. Hence
+\begin{equation}
+\angvel{\Aframe}{\Nframe} = \dot\theta_1\,\ahat{3},
+\qquad
+\angvel{\Bframe}{\Aframe} = -\dot\theta_2\,\ahat{2},
+\qquad
+\angvel{\Cframe}{\Bframe} = -\dot\theta_3\,\bhat{2},
+\end{equation}
+and by addition,
+\begin{align}
+\angvel{\Bframe}{\Nframe} &= \dot\theta_1\,\ahat{3} - \dot\theta_2\,\ahat{2},\\
+\angvel{\Cframe}{\Nframe} &= \dot\theta_1\,\ahat{3} - (\dot\theta_2+\dot\theta_3)\,\ahat{2}.
+\end{align}
+
+\paragraph{Sign convention.} With these definitions, positive $\theta_2$
+raises the arm and positive $\tau_2$ acts against gravity. This convention must
+be matched when constructing any numerical model for cross-validation.
+
+Resolving into each link's principal basis using Eq.~\eqref{eq:a3inC}:
+\begin{align}
+\angvel{\Bframe}{\Nframe} &= \dot\theta_1 \sii\,\bhat{1} - \dot\theta_2\,\bhat{2} + \dot\theta_1 \cii\,\bhat{3},
+\label{eq:wB}\\
+\angvel{\Cframe}{\Nframe} &= \dot\theta_1 \siii\,\chat{1} - (\dot\theta_2+\dot\theta_3)\,\chat{2} + \dot\theta_1 \ciii\,\chat{3}.
+\label{eq:wC}
+\end{align}
+
+\subsection{Inertia Tensors}
+
+Each link is a uniform solid cylinder of mass $m_i$, radius $R_i$, and length
+$\ell_i$. About its center of mass, the inertia tensor is diagonal with axial
+component $\tfrac12 m R^2$ and transverse components
+$\tfrac{1}{12}m(3R^2+\ell^2)$. The \emph{position of the axial entry depends on
+the link's orientation within its own frame}, and differs between link 1 and
+links 2--3.
+
+Link 1 extends along $\ahat{3}$ (vertical), so its axial entry occupies the
+third slot. Taken about the fixed point $O$ by parallel axis:
+\begin{equation}
+\left[\bm{I}_O\right]^{\Aframe}_{1} =
+\begin{bmatrix}
+\tfrac14 m_1R_1^2 + \tfrac13 m_1\ell_1^2 & 0 & 0\\
+0 & \tfrac14 m_1R_1^2 + \tfrac13 m_1\ell_1^2 & 0\\
+0 & 0 & \tfrac12 m_1R_1^2
+\end{bmatrix}.
+\end{equation}
+
+Links 2 and 3 extend along $\bhat{1}$ and $\chat{1}$ respectively, so their
+axial entries occupy the \emph{first} slot:
+\begin{equation}
+\left[\bm{I}_A\right]^{\Bframe}_{2} =
+\begin{bmatrix}
+\tfrac12 m_2R_2^2 & 0 & 0\\
+0 & \tfrac14 m_2R_2^2 + \tfrac13 m_2\ell_2^2 & 0\\
+0 & 0 & \tfrac14 m_2R_2^2 + \tfrac13 m_2\ell_2^2
+\end{bmatrix},
+\end{equation}
+\begin{equation}
+\left[\bm{I}_{c_3}\right]^{\Cframe}_{3} =
+\begin{bmatrix}
+\tfrac12 m_3R_3^2 & 0 & 0\\
+0 & \tfrac14 m_3R_3^2 + \tfrac1{12} m_3\ell_3^2 & 0\\
+0 & 0 & \tfrac14 m_3R_3^2 + \tfrac1{12} m_3\ell_3^2
+\end{bmatrix}.
+\end{equation}
+The tensor for link 2 is referred to the shoulder $A$ (parallel-axis applied),
+while that for link 3 is referred to its own center of mass; the reason is
+given in Section~\ref{sec:KE}.
+
+It is convenient to define
+\begin{equation}
+A_i \equiv \tfrac12 m_iR_i^2,
+\qquad
+J_2 \equiv \tfrac14 m_2R_2^2 + \tfrac13 m_2\ell_2^2,
+\qquad
+J_3 \equiv \tfrac14 m_3R_3^2 + \tfrac1{12} m_3\ell_3^2,
+\label{eq:AJdefs}
+\end{equation}
+so that $A_i$ denotes an axial moment, $J_2$ the transverse moment of link 2
+about $A$, and $J_3$ the transverse moment of link 3 about its own center of
+mass.
+
+\subsection{Mass Center Positions and Velocities}
+
+With $c_i$ denoting the center of mass of link $i$,
+\begin{align}
+\pos{c_1}{O} &= \tfrac12\ell_1\,\ahat{3},\\
+\pos{c_2}{O} &= \ell_1\,\ahat{3} + \tfrac12\ell_2\,\bhat{1},\\
+\pos{c_3}{O} &= \ell_1\,\ahat{3} + \ell_2\,\bhat{1} + \tfrac12\ell_3\,\chat{1}.
+\end{align}
+
+Velocities follow from the transport theorem,
+$\tfrac{d}{dt}\hat{\bm{v}} = \bm{\omega}\times\hat{\bm{v}}$. Noting that
+$\tfrac{d}{dt}\ahat{3} = \bm{0}$ (the yaw axis is fixed) and carrying out the
+cross products:
+\begin{equation}
+\frac{d}{dt}\bhat{1} = -\dot\theta_2 \sii\,\ahat{1} + \dot\theta_1 \cii\,\ahat{2} + \dot\theta_2 \cii\,\ahat{3},
+\end{equation}
+with the analogous expression for $\chat{1}$ obtained by the substitution
+$\theta_2 \to \theta_2 + \theta_3$ and
+$\dot\theta_2 \to \dot\theta_2 + \dot\theta_3$. Assembling,
+\begin{equation}
+\dot{\pos{c_3}{O}} =
+\underbrace{\left[-\ell_2\dot\theta_2 \sii - \tfrac12\ell_3(\dot\theta_2{+}\dot\theta_3)\siii\right]}_{\dot\rho}\ahat{1}
++ \underbrace{\left[\ell_2 \cii + \tfrac12\ell_3 \ciii\right]}_{\rho}\dot\theta_1\,\ahat{2}
++ \underbrace{\left[\ell_2\dot\theta_2 \cii + \tfrac12\ell_3(\dot\theta_2{+}\dot\theta_3)\ciii\right]}_{\dot h}\ahat{3}.
+\label{eq:rdot3}
+\end{equation}
+
+\paragraph{Structural check.} In Eq.~\eqref{eq:rdot3}, $\dot\theta_1$ appears
+\emph{only} in the $\ahat{2}$ component. Base yaw produces purely azimuthal
+velocity: no radial and no vertical contribution. This provides a reliable
+check on every velocity expression in the derivation.
+
+Defining the horizontal reach to link 3's center of mass,
+\begin{equation}
+\rho \equiv \ell_2 \cii + \tfrac12\ell_3 \ciii,
+\label{eq:rho}
+\end{equation}
+the squared speed follows, with the cross-term collapsing by
+$\cii \ciii + \sii \siii = \cos\theta_3$:
+\begin{equation}
+\left|\dot{\pos{c_3}{O}}\right|^2
+= \ell_2^2\dot\theta_2^2
++ \tfrac14\ell_3^2(\dot\theta_2{+}\dot\theta_3)^2
++ \ell_2\ell_3 c_3\,\dot\theta_2(\dot\theta_2{+}\dot\theta_3)
++ \rho^2\dot\theta_1^2.
+\label{eq:v3sq}
+\end{equation}
+The first three terms are the planar two-link result; the last is the entire
+contribution of base yaw. That the yaw term appears without cross-coupling is
+the structural fact underlying the block-diagonal mass matrix derived below.
+
+%=======================================================================
+\section{Kinetic and Potential Energy}
+\label{sec:KE}
+%=======================================================================
+
+\subsection{Kinetic Energy}
+
+For each body, either König's theorem
+\begin{equation}
+T = \tfrac12 m\left|\dot{\bm{r}}_{\mathrm{cm}}\right|^2 + \tfrac12\,\bm{\omega}^T\bm{I}_{\mathrm{cm}}\,\bm{\omega}
+\end{equation}
+or, where a point $P$ of the body is fixed in $\Nframe$, the simpler form
+$T = \tfrac12\,\bm{\omega}^T\bm{I}_P\,\bm{\omega}$ may be used. \emph{These are
+alternatives and must not be combined.} Point $O$ is fixed, and point $A$ lies
+on the yaw axis at $\ell_1\ahat{3}$ and is therefore also fixed in $\Nframe$;
+the fixed-point form applies to links 1 and 2. Point $B$ translates as
+$\theta_2$ varies, so König's theorem is required for link 3.
+
+\paragraph{Link 1.} Since $\angvel{\Aframe}{\Nframe}$ is purely axial, only the
+axial moment contributes:
+\begin{equation}
+T_1 = \tfrac12 A_1\dot\theta_1^2.
+\end{equation}
+
+\paragraph{Link 2.} Substituting Eq.~\eqref{eq:wB} into
+$\tfrac12\,\bm{\omega}^T[\bm{I}_A]\,\bm{\omega}$ and collecting the two
+$\dot\theta_1$ contributions (both transverse entries equal $J_2$):
+\begin{equation}
+T_2 = \tfrac12\left[A_2 \sii^2 + J_2 \cii^2\right]\dot\theta_1^2
++ \tfrac12 J_2\,\dot\theta_2^2.
+\label{eq:T2}
+\end{equation}
+The bracketed coefficient has a direct interpretation: as link 2 pitches from
+horizontal to vertical, its contribution to the yaw inertia slides between the
+transverse value $J_2$ and the axial value $A_2$.
+
+\paragraph{Link 3.} Combining Eq.~\eqref{eq:v3sq} with the rotational term from
+Eq.~\eqref{eq:wC}:
+\begin{align}
+T_3 = \tfrac12 m_3\Big[&\ell_2^2\dot\theta_2^2 + \tfrac14\ell_3^2(\dot\theta_2{+}\dot\theta_3)^2
++ \ell_2\ell_3 c_3\,\dot\theta_2(\dot\theta_2{+}\dot\theta_3) + \rho^2\dot\theta_1^2\Big] \notag\\
+&+ \tfrac12\left[A_3 \siii^2 + J_3 \ciii^2\right]\dot\theta_1^2
++ \tfrac12 J_3(\dot\theta_2{+}\dot\theta_3)^2.
+\label{eq:T3}
+\end{align}
+
+\subsection{Potential Energy}
+
+Taking the datum at the $\nhat{1}\times\nhat{2}$ ground plane through $O$:
+\begin{align}
+V_1 &= \tfrac12 m_1 g\,\ell_1,\\
+V_2 &= m_2 g\left(\ell_1 + \tfrac12\ell_2 \sii\right),\\
+V_3 &= m_3 g\left(\ell_1 + \ell_2 \sii + \tfrac12\ell_3 \siii\right).
+\end{align}
+
+The choice of datum is arbitrary; $V$ is defined only up to an additive
+constant, and Lagrange's equations involve $\partial V/\partial q_i$. The terms
+proportional to $\ell_1$ are configuration-independent and vanish under
+differentiation.
+
+\paragraph{Cyclic coordinate.} No potential energy term depends on
+$\theta_1$. Gravity, acting along $-\nhat{3}$, exerts no moment about a
+vertical axis. Consequently $G_1 \equiv 0$ identically, and in the absence of
+applied torque the system conserves angular momentum about the yaw axis. This
+is an exact structural property and serves as a check on the derivation.
+
+%=======================================================================
+\section{Lagrangian and Equations of Motion}
+%=======================================================================
+
+\subsection{Collected Constants}
+
+Introducing
+\begin{align}
+P &\equiv J_2 + m_3\ell_2^2, &
+Q &\equiv J_3 + \tfrac14 m_3\ell_3^2, &
+S &\equiv \tfrac12 m_3\ell_2\ell_3,
+\label{eq:PQS}\\
+N_2 &\equiv g\left(\tfrac12 m_2 + m_3\right)\ell_2, &
+N_3 &\equiv \tfrac12 g\,m_3\ell_3,
+\end{align}
+and the configuration-dependent yaw inertia
+\begin{equation}
+\Izz(\theta_2,\theta_3) \equiv A_1 + A_2 \sii^2 + J_2 \cii^2
++ A_3 \siii^2 + J_3 \ciii^2 + m_3\rho^2,
+\label{eq:Izz}
+\end{equation}
+the Lagrangian $\cL = T - V$ takes the compact form
+\begin{equation}
+\boxed{\;
+\cL = \tfrac12 \Izz\,\dot\theta_1^2
++ \tfrac12 P\,\dot\theta_2^2
++ \tfrac12 Q\,(\dot\theta_2{+}\dot\theta_3)^2
++ S c_3\,\dot\theta_2(\dot\theta_2{+}\dot\theta_3)
+- N_2 \sii - N_3 \siii + \mathrm{const.}
+\;}
+\label{eq:lagrangian}
+\end{equation}
+
+\paragraph{Structural observations.} Two properties of
+Eq.~\eqref{eq:lagrangian} determine the structure of all that follows. First,
+$\theta_1$ appears nowhere in $\cL$: it is a cyclic coordinate. Second, there
+are \emph{no} $\dot\theta_1\dot\theta_2$ or $\dot\theta_1\dot\theta_3$ cross
+terms, a consequence of the orthogonality noted after
+Eq.~\eqref{eq:rdot3}. The mass matrix is therefore block diagonal.
+
+\subsection{Euler--Lagrange Equations}
+
+Applying
+\begin{equation}
+\frac{d}{dt}\frac{\partial \cL}{\partial \dot q_i} - \frac{\partial \cL}{\partial q_i} = Q_i
+\end{equation}
+with generalized forces $Q_i = \tau_i$ (joint torques; the treatment of
+friction is deferred to Section~\ref{sec:friction}) yields three coupled
+second-order equations:
+
+\begin{align}
+\Izz\ddot\theta_1
+&+ \left(\frac{\partial \Izz}{\partial\theta_2}\dot\theta_2
++ \frac{\partial \Izz}{\partial\theta_3}\dot\theta_3\right)\dot\theta_1
+= \tau_1,
+\label{eq:eom1}\\[6pt]
+(P{+}Q{+}2S c_3)\ddot\theta_2 &+ (Q{+}S c_3)\ddot\theta_3
+- S s_3\dot\theta_3(2\dot\theta_2{+}\dot\theta_3)
+- \tfrac12\frac{\partial \Izz}{\partial\theta_2}\dot\theta_1^2
++ N_2 \cii + N_3 \ciii = \tau_2,
+\label{eq:eom2}\\[6pt]
+(Q{+}S c_3)\ddot\theta_2 &+ Q\ddot\theta_3
++ S s_3\dot\theta_2^2
+- \tfrac12\frac{\partial \Izz}{\partial\theta_3}\dot\theta_1^2
++ N_3 \ciii = \tau_3,
+\label{eq:eom3}
+\end{align}
+
+with the required derivatives of Eq.~\eqref{eq:Izz}:
+\begin{align}
+\frac{\partial \Izz}{\partial\theta_2}
+&= (A_2{-}J_2)\sin 2\theta_2 + (A_3{-}J_3)\sin 2(\theta_2{+}\theta_3)
+- 2m_3\rho\left(\ell_2 \sii + \tfrac12\ell_3 \siii\right),
+\label{eq:dIzz2}\\
+\frac{\partial \Izz}{\partial\theta_3}
+&= (A_3{-}J_3)\sin 2(\theta_2{+}\theta_3) - m_3\rho\,\ell_3 \siii.
+\label{eq:dIzz3}
+\end{align}
+
+\paragraph{Physical interpretation.} The $\dot\theta_1^2$ terms appearing in
+Eqs.~\eqref{eq:eom2}--\eqref{eq:eom3} are centrifugal: rotating the base throws
+the arm outward. The $\dot\theta_1\dot\theta_2$ and $\dot\theta_1\dot\theta_3$
+terms in Eq.~\eqref{eq:eom1} are their Coriolis counterparts: extending the arm
+while the base rotates slows the rotation, by conservation of angular momentum.
+These two effects constitute the entire dynamic content of the yaw joint beyond
+a simple rotor.
+
+%=======================================================================
+\section{Payload}
+\label{sec:payload}
+%=======================================================================
+
+A payload of mass $m_p$ is modeled as a rigid body attached to link 3, with
+center of mass at distance $\ell_p$ from $B$ along $\chat{1}$ and principal
+inertia $\left[\bm{I}_p\right]^{\Cframe} = \mathrm{diag}(I_{p1},I_{p2},I_{p3})$
+(Assumption~A6). Its horizontal reach is
+\begin{equation}
+\rho_p \equiv \ell_2 \cii + \ell_p \ciii,
+\end{equation}
+and its kinetic and potential energies take the same form as those of link 3:
+\begin{align}
+T_p &= \tfrac12 m_p\Big[\ell_2^2\dot\theta_2^2 + \ell_p^2(\dot\theta_2{+}\dot\theta_3)^2
++ 2\ell_2\ell_p c_3\,\dot\theta_2(\dot\theta_2{+}\dot\theta_3) + \rho_p^2\dot\theta_1^2\Big] \notag\\
+&\qquad + \tfrac12\left[I_{p1}\siii^2 + I_{p3}\ciii^2\right]\dot\theta_1^2
++ \tfrac12 I_{p2}(\dot\theta_2{+}\dot\theta_3)^2,\\
+V_p &= m_p g\left(\ell_1 + \ell_2 \sii + \ell_p \siii\right).
+\end{align}
+
+\paragraph{Effect on the equations of motion.} Equations
+\eqref{eq:eom1}--\eqref{eq:eom3} are \emph{unchanged in form}. Only the
+collected constants are modified:
+\begin{align}
+P &= J_2 + (m_3 + m_p)\ell_2^2, \\
+Q &= J_3 + \tfrac14 m_3\ell_3^2 + I_{p2} + m_p\ell_p^2, \\
+S &= \tfrac12 m_3\ell_2\ell_3 + m_p\ell_2\ell_p, \\
+N_2 &= g\left(\tfrac12 m_2 + m_3 + m_p\right)\ell_2, \\
+N_3 &= g\left(\tfrac12 m_3\ell_3 + m_p\ell_p\right), \\
+\Izz &= A_1 + A_2 \sii^2 + J_2 \cii^2 + A_3 \siii^2 + J_3 \ciii^2 + m_3\rho^2
+\notag\\ &\qquad + I_{p1}\siii^2 + I_{p3}\ciii^2 + m_p\rho_p^2,
+\end{align}
+with corresponding additional terms in Eqs.~\eqref{eq:dIzz2}--\eqref{eq:dIzz3}:
+\begin{align}
+\frac{\partial \Izz}{\partial\theta_2} &\mathrel{+}=
+(I_{p1}{-}I_{p3})\sin 2(\theta_2{+}\theta_3) - 2m_p\rho_p\left(\ell_2 \sii + \ell_p \siii\right),\\
+\frac{\partial \Izz}{\partial\theta_3} &\mathrel{+}=
+(I_{p1}{-}I_{p3})\sin 2(\theta_2{+}\theta_3) - 2m_p\rho_p\,\ell_p \siii.
+\end{align}
+Setting $m_p = \ell_p = I_{p1} = I_{p2} = I_{p3} = 0$ recovers the unloaded
+case exactly.
+
+\paragraph{Rationale.} Carrying the payload as a parameter rather than as a
+separate derivation permits the model mismatch of primary interest---a
+controller designed assuming $m_p = 0$ operating on a plant with
+$m_p \neq 0$---to be introduced by a single parameter change. A payload alters
+both $\Gvec$, acting as a constant disturbance at fixed pose, and $\Mmat$,
+altering the closed-loop transient response. Integral control addresses the
+former but not the latter.
+
+%=======================================================================
+\section{Manipulator Equation}
+%=======================================================================
+
+Equations \eqref{eq:eom1}--\eqref{eq:eom3} are now collected into the standard
+manipulator form. This step is pure algebraic rearrangement; \emph{no
+approximation is introduced}. The resulting matrices remain functions of the
+configuration and the model remains exact and globally valid.
+
+\begin{equation}
+\boxed{\;
+\Mmat(\qvec)\ddot{\qvec} + \Cmat(\qvec,\dot{\qvec})\dot{\qvec} + \Gvec(\qvec) = \tauvec
+\;}
+\label{eq:manipulator}
+\end{equation}
+
+\subsection{Mass Matrix}
+
+\begin{equation}
+\Mmat(\qvec) =
+\begin{bmatrix}
+\Izz(\theta_2,\theta_3) & 0 & 0\\
+0 & P + Q + 2S c_3 & Q + S c_3\\
+0 & Q + S c_3 & Q
+\end{bmatrix}.
+\label{eq:Mmat}
+\end{equation}
+
+The block-diagonal structure reflects the inertial decoupling of yaw from
+pitch. The lower-right block is the planar two-link mass matrix and depends on
+$\theta_3$ alone. $\Mmat$ is symmetric and positive definite for all physically
+realizable parameters, guaranteeing invertibility.
+
+\subsection{Gravity Vector}
+
+\begin{equation}
+\Gvec(\qvec) =
+\begin{bmatrix}
+0\\
+N_2 \cii + N_3 \ciii\\
+N_3 \ciii
+\end{bmatrix}.
+\label{eq:Gvec}
+\end{equation}
+
+\subsection{Coriolis Matrix}
+
+Writing $\Izz' \equiv \partial\Izz/\partial\theta_2$ and
+$\Izz'' \equiv \partial\Izz/\partial\theta_3$, the Christoffel-symbol
+construction gives
+\begin{equation}
+\Cmat(\qvec,\dot{\qvec}) =
+\begin{bmatrix}
+\tfrac12\left(\Izz'\dot\theta_2 + \Izz''\dot\theta_3\right) & \tfrac12\Izz'\dot\theta_1 & \tfrac12\Izz''\dot\theta_1\\[4pt]
+-\tfrac12\Izz'\dot\theta_1 & -S s_3\dot\theta_3 & -S s_3(\dot\theta_2{+}\dot\theta_3)\\[4pt]
+-\tfrac12\Izz''\dot\theta_1 & S s_3\dot\theta_2 & 0
+\end{bmatrix}.
+\label{eq:Cmat}
+\end{equation}
+
+$\Cmat$ is not unique; only the product $\Cmat\dot{\qvec}$ is physically
+determined. The Christoffel choice is adopted because it renders
+$\dot{\Mmat} - 2\Cmat$ skew-symmetric, a consequence of energy conservation
+that provides an independent numerical check on the derivation
+(Section~\ref{sec:validation}).
+
+Note that $M_{12} = M_{13} = 0$ while $C_{12}, C_{13} \neq 0$: yaw and pitch
+are inertially decoupled but \emph{velocity}-coupled.
+
+%=======================================================================
+\section{Friction}
+\label{sec:friction}
+%=======================================================================
+
+Lagrange's equations in the form used above admit only conservative forces.
+Dissipation enters through the generalized force, or equivalently through a
+Rayleigh dissipation function
+\begin{equation}
+\cF = \tfrac12\,\dot{\qvec}^T\Dv\,\dot{\qvec},
+\qquad
+\frac{d}{dt}\frac{\partial \cL}{\partial \dot q_i}
+- \frac{\partial \cL}{\partial q_i}
++ \frac{\partial \cF}{\partial \dot q_i} = \tau_i.
+\end{equation}
+
+For joint-local viscous friction, $\Dv$ is diagonal and
+$\partial\cF/\partial\dot q_i = d_i\dot q_i$, so each equation of motion gains
+a single term. The dissipation function offers no advantage in this case but
+becomes valuable when dissipation couples coordinates, as it then generates
+cross-terms systematically.
+
+Friction does not appear in $\cL$ and therefore does not affect $\Mmat$,
+$\Cmat$, or $\Gvec$. The manipulator equation becomes
+\begin{equation}
+\Mmat(\qvec)\ddot{\qvec} + \Cmat(\qvec,\dot{\qvec})\dot{\qvec} + \Gvec(\qvec)
++ \Dv\dot{\qvec} = \tauvec.
+\label{eq:manipulator_friction}
+\end{equation}
+
+Coulomb friction, $f_c\,\mathrm{sgn}(\dot q)$, cannot be represented by $\cF$,
+which must be differentiable. It enters directly as a generalized force and is
+omitted here for the reasons given in Assumption~A5.
+
+%=======================================================================
+\section{State-Space Formulation}
+%=======================================================================
+
+\subsection{First-Order Form}
+
+Since $\Mmat$ is positive definite and therefore invertible, the manipulator
+equation may be solved for the joint accelerations,
+\begin{equation}
+\ddot{\qvec} = \Mmat(\qvec)^{-1}\left[\tauvec - \Cmat(\qvec,\dot{\qvec})\dot{\qvec} - \Gvec(\qvec) - \Dv\dot{\qvec}\right].
+\end{equation}
+Defining the state and input
+\begin{equation}
+\xvec = \begin{bmatrix}\qvec\\ \dot{\qvec}\end{bmatrix} \in \mathbb{R}^6,
+\qquad
+\uvec = \tauvec \in \mathbb{R}^3,
+\end{equation}
+the system takes the first-order form
+\begin{equation}
+\boxed{\;
+\dot{\xvec} = \bm{f}(\xvec,\uvec) =
+\begin{bmatrix}
+\dot{\qvec}\\
+\Mmat(\qvec)^{-1}\left[\tauvec - \Cmat(\qvec,\dot{\qvec})\dot{\qvec} - \Gvec(\qvec) - \Dv\dot{\qvec}\right]
+\end{bmatrix}.
+\;}
+\label{eq:statespace_nl}
+\end{equation}
+
+The upper partition is definitional---the time derivative of position is
+velocity---while the lower is the forward dynamics. This conversion introduces
+no approximation; Eq.~\eqref{eq:statespace_nl} is an exact restatement of
+Eq.~\eqref{eq:manipulator_friction}.
+
+\subsection{Equilibrium Conditions}
+
+An equilibrium $(\xvec_e,\uvec_e)$ satisfies $\bm{f}(\xvec_e,\uvec_e) = \bm{0}$.
+The upper partition requires
+\begin{equation}
+\dot{\qvec}_e = \bm{0}.
+\end{equation}
+With $\dot{\qvec}_e = \bm{0}$, both $\Cmat\dot{\qvec}$ and $\Dv\dot{\qvec}$
+vanish, and the lower partition reduces to
+$\Mmat^{-1}\left[\tauvec_e - \Gvec(\qvec_e)\right] = \bm{0}$. Since $\Mmat^{-1}$
+is nonsingular,
+\begin{equation}
+\boxed{\;
+\xvec_e = \begin{bmatrix}\qvec_e\\ \bm{0}\end{bmatrix},
+\qquad
+\uvec_e = \tauvec_e = \Gvec(\qvec_e).
+\;}
+\label{eq:equilibrium}
+\end{equation}
+
+\paragraph{The equilibrium manifold.} Equation~\eqref{eq:equilibrium}
+constitutes six scalar equations in nine unknowns
+$(\qvec_e, \dot{\qvec}_e, \tauvec_e)$. Three fix $\dot{\qvec}_e$ and three
+determine $\tauvec_e$ in terms of $\qvec_e$; \emph{no equation constrains
+$\qvec_e$}. The system therefore possesses a three-dimensional manifold of
+equilibria parameterized by configuration. Any pose within the joint limits is
+an equilibrium, provided the corresponding holding torque $\Gvec(\qvec_e)$ is
+applied.
+
+This is a consequence of full actuation. An underactuated system such as an
+aircraft, having fewer controls than degrees of freedom, yields trim equations
+that genuinely over-determine the state; selecting a flight condition (Mach
+number and altitude, say) then \emph{determines} the remaining trim variables.
+For a fully actuated manipulator, $\qvec_e$ is selected rather than solved for,
+and the choice is given in Section~\ref{sec:posechoice}.
+
+\paragraph{Natural equilibria.} Imposing the additional requirement
+$\tauvec_e = \bm{0}$ makes $\Gvec(\qvec_e) = \bm{0}$ a genuine constraint. From
+Eq.~\eqref{eq:Gvec}, the third row requires $\ciii = 0$ and the second then
+requires $\cii = 0$, giving
+\begin{equation}
+\theta_2 = \pm\tfrac\pi2, \qquad \theta_2 + \theta_3 = \pm\tfrac\pi2,
+\end{equation}
+with $\theta_1$ arbitrary: four discrete configurations in which both links are
+vertical. All four lie on the yaw axis, where the manipulator Jacobian is
+singular.
+
+\subsection{Linearization}
+
+Linearizing Eq.~\eqref{eq:statespace_nl} about $(\xvec_e,\uvec_e)$ and writing
+$\delta\xvec = \xvec - \xvec_e$, $\delta\uvec = \tauvec - \Gvec(\qvec_e)$:
+\begin{equation}
+\delta\dot{\xvec} = \bm{A}\,\delta\xvec + \bm{B}\,\delta\uvec.
+\end{equation}
+
+Let $\bm{g} \equiv \tauvec - \Cmat\dot{\qvec} - \Gvec - \Dv\dot{\qvec}$, so the
+lower partition is $\bm{f}_2 = \Mmat^{-1}\bm{g}$. Then
+\begin{equation}
+\frac{\partial \bm{f}_2}{\partial\qvec}
+= \underbrace{\frac{\partial \Mmat^{-1}}{\partial\qvec}\bm{g}}_{=\,\bm{0}}
++ \Mmat^{-1}\frac{\partial \bm{g}}{\partial\qvec}
+= -\Mmat^{-1}\frac{\partial \Gvec}{\partial\qvec}.
+\end{equation}
+
+Two simplifications occur. The term involving $\partial\Mmat^{-1}/\partial\qvec$
+vanishes because $\bm{g}$ is itself zero at equilibrium, so the derivative of
+the inverse mass matrix is never required. The Coriolis contribution vanishes
+because $\Cmat\dot{\qvec}$ is quadratic in $\dot{\qvec}$, and $\dot{\qvec}_e = \bm{0}$;
+differentiating with respect to either $\qvec$ or $\dot{\qvec}$ leaves at least
+one velocity factor.
+
+The resulting system matrices are
+\begin{equation}
+\boxed{\;
+\bm{A} =
+\begin{bmatrix}
+\bm{0}_3 & \bm{I}_3\\[4pt]
+-\Mmat^{-1}\dfrac{\partial\Gvec}{\partial\qvec} & -\Mmat^{-1}\Dv
+\end{bmatrix}_{\qvec_e},
+\qquad
+\bm{B} =
+\begin{bmatrix}
+\bm{0}_3\\[4pt]
+\Mmat^{-1}
+\end{bmatrix}_{\qvec_e},
+\;}
+\label{eq:AB}
+\end{equation}
+with the gravity stiffness matrix
+\begin{equation}
+\bm{K}_g \equiv \frac{\partial\Gvec}{\partial\qvec} =
+\begin{bmatrix}
+0 & 0 & 0\\
+0 & -(N_2 \sii + N_3 \siii) & -N_3 \siii\\
+0 & -N_3 \siii & -N_3 \siii
+\end{bmatrix}_{\qvec_e}.
+\label{eq:Kg}
+\end{equation}
+
+\paragraph{Remarks.}
+\begin{itemize}[leftmargin=*]
+\item $\bm{K}_g$ is symmetric, as it must be: it is the Hessian of the
+potential energy.
+
+\item The first row and column of $\bm{K}_g$ vanish, since $G_1 \equiv 0$.
+Gravity provides no restoring stiffness about the yaw axis, and the yaw
+coordinate therefore remains a free integrator regardless of configuration.
+One rigid-body mode persists even with gravity included.
+
+\item $\bm{K}_g$ scales with $\sin\theta_2$, whereas the holding torque
+$\Gvec$ scales with $\cos\theta_2$. \emph{Gravity stiffness is maximal with the
+links vertical and vanishes with the links horizontal}, in opposition to the
+holding torque. A pose chosen to maximize gravity loading will exhibit
+negligible gravity stiffness and a correspondingly degenerate linear model.
+
+\item Only $\Mmat(\qvec_e)$ and $\bm{K}_g(\qvec_e)$ enter
+Eq.~\eqref{eq:AB}. The Coriolis matrix contributes nothing to the linear model,
+though it is required for nonlinear simulation and for validating the
+linearization.
+
+\item Linearization is the only lossy step in the development. The model is
+local to $\qvec_e$, with a validity radius that must be established
+separately.
+\end{itemize}
+
+\subsection{Output Equation}
+
+For full-state measurement,
+\begin{equation}
+\bm{C}_y = \bm{I}_6, \qquad \bm{D}_y = \bm{0}_{6\times3}.
+\end{equation}
+For task-space position output, the linearized forward kinematics
+$\delta\bm{p} = \bm{J}(\qvec_e)\,\delta\qvec$ give
+\begin{equation}
+\bm{C}_y = \begin{bmatrix}\bm{J}(\qvec_e) & \bm{0}_3\end{bmatrix},
+\qquad \bm{D}_y = \bm{0}_{3\times3}.
+\end{equation}
+
+\paragraph{Notation.} The symbol $\bm{C}$ is used in the robotics literature
+for the Coriolis matrix and in the control literature for the output matrix;
+likewise $\bm{D}$ denotes both viscous damping and direct feedthrough. The
+subscripted forms $\bm{C}_y$, $\bm{D}_y$ and $\Dv$ are used here to avoid
+ambiguity.
+
+Full-state measurement is an idealization. A physical manipulator provides
+joint position measurements only, with velocity obtained by differentiation or
+state estimation; the observability results obtained under $\bm{C}_y = \bm{I}_6$
+are correspondingly optimistic.
+
+\subsection{Numerical Model at the Pick Pose}
+\label{sec:numerical}
+
+Evaluating Eq.~\eqref{eq:AB} at the pick pose of Section~\ref{sec:posechoice},
+$\qvec_e = [0,\ 0.1228,\ -1.2365]^T$~\si{\radian}, with the parameters of
+Section~12 gives the following. The constituent matrices are
+
+\begin{equation}
+\Mmat(\qvec_e) =
+\begin{bmatrix}
+  0.40893 & 0 & 0 \\
+  0 & 0.43288 & 0.09230 \\
+  0 & 0.09230 & 0.06080
+\end{bmatrix},
+\qquad
+\bm{K}_g(\qvec_e) =
+\begin{bmatrix}
+  0 & 0 & 0 \\
+  0 & 1.2950 & 2.6408 \\
+  0 & 2.6408 & 2.6408
+\end{bmatrix},
+\end{equation}
+with $\Dv = 0.5\,\bm{I}_3$. The equilibrium input is the holding torque
+\begin{equation}
+\uvec_e = \Gvec(\qvec_e) =
+\begin{bmatrix} 0 & 12.2034 & 1.2989 \end{bmatrix}^T \si{\newton\meter},
+\qquad \|\uvec_e\| = \SI{12.272}{\newton\meter}.
+\end{equation}
+
+Assembling the state matrices, with the partition line separating the position
+and velocity states:
+
+\begin{equation}
+\bm{A} =
+\left[\begin{array}{ccc|ccc}
+  0 & 0 & 0 & 1.0000 & 0 & 0 \\
+  0 & 0 & 0 & 0 & 1.0000 & 0 \\
+  0 & 0 & 0 & 0 & 0 & 1.0000 \\
+\hline
+  0 & 0 & 0 & -1.2227 & 0 & 0 \\
+  0 & 9.2708 & 4.6735 & 0 & -1.7079 & 2.5928 \\
+  0 & -57.5086 & -50.5296 & 0 & 2.5928 & -12.1597
+\end{array}\right]
+\end{equation}
+
+\begin{equation}
+\bm{B} =
+\left[\begin{array}{ccc}
+  0 & 0 & 0 \\
+  0 & 0 & 0 \\
+  0 & 0 & 0 \\
+\hline
+  2.4454 & 0 & 0 \\
+  0 & 3.4158 & -5.1855 \\
+  0 & -5.1855 & 24.3195
+\end{array}\right],
+\qquad
+\bm{C}_y = \bm{I}_6,
+\qquad
+\bm{D}_y = \bm{0}_{6\times3}
+\end{equation}
+
+\paragraph{Structure visible in the numbers.} Row 4 of $\bm{A}$ has zeros in
+the first three columns: this is $G_1 \equiv 0$ appearing as the absence of any
+position feedback into the yaw acceleration. Yaw is a pure double integrator
+with damping, decoupled from the pitch pair at this level. The $2\times2$
+coupling in the lower-right of both $\bm{A}$ and $\bm{B}$ is the inertial
+coupling between shoulder and elbow, carried by $M_{23} = Q + S\cos\theta_3$.
+
+\paragraph{Open-loop eigenvalues.} The spectrum at this pose is
+\begin{equation}
+\lambda(\bm{A}) = \{\,-9.5057,\ \ -2.7156\pm3.5033j,\ \ -1.2227,\ \ +0.0000,\ \ +1.0692\,\}\ \si{\per\second}.
+\end{equation}
+One real pole lies in the right half plane, one lies at the origin
+(the cyclic yaw coordinate), and one lightly damped complex pair is present.
+The plant is therefore open-loop unstable and requires feedback for
+stabilization, not merely for performance.
+
+%=======================================================================
+\section{Selection of the Linearization Pose}
+\label{sec:posechoice}
+%=======================================================================
+
+The arm is intended for a pick-and-place operation in which an object of
+unknown inertia is picked up from the table on which the arm is mounted. The
+model is linearized at the pick pose, where accuracy matters most and where the
+unknown payload is acquired: the end effector at a reach of
+$\rho_E = \SI{0.45}{\meter}$ and a height of $h_E = \SI{0.10}{\meter}$ above the
+base plane, elbow up, with $\theta_1 = 0$ (the model is independent of
+$\theta_1$). Inverse kinematics gives
+\begin{equation}
+\qvec_e = \begin{bmatrix} 0 & 0.1228 & -1.2365 \end{bmatrix}^T \si{\radian}
+= \begin{bmatrix} 0^\circ & 7.04^\circ & -70.84^\circ \end{bmatrix}^T .
+\end{equation}
+
+The task-space Jacobian follows from the forward kinematics
+$\bm{p}_E = [\rho_E\cos\theta_1,\ \rho_E\sin\theta_1,\ h_E]^T$, with
+$\rho_E = \ell_2 c_2 + \ell_3 c_{23}$ and
+$h_E = \ell_1 + \ell_2 s_2 + \ell_3 s_{23}$, and its determinant is
+\begin{equation}
+\det \bm{J}(\qvec) = -\,\rho_E\,\ell_2\,\ell_3\,\sin\theta_3 .
+\label{eq:detJ}
+\end{equation}
+It vanishes at the elbow singularity ($\sin\theta_3 = 0$) and the shoulder
+singularity ($\rho_E = 0$), neither of which is near the pick pose.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+Quantity & Value & Units \\
+\midrule
+$\det \bm{J}(\qvec_e)$ & 0.0408 & \si{\meter\cubed\per\radian\cubed} \\
+$\sigma_{\min}(\bm{J}(\qvec_e))$ & 0.1604 & \si{\meter\per\radian} \\
+$\|\uvec_e\|$, unloaded / loaded (\SI{2}{\kilo\gram}) & 12.27 / 21.39 & \si{\newton\meter} \\
+Unstable open-loop pole (doubling time) & $+1.0692$ (\SI{648}{\milli\second}) & \si{\per\second} \\
+\bottomrule
+\end{tabular}
+\caption{Properties of the pick pose.}
+\label{tab:poses}
+\end{table}
+
+\paragraph{Commanded set point.} The nonzero set point turns the object a quarter
+turn about the base, from $x = \SI{0.45}{\meter}$ to $y = \SI{0.45}{\meter}$, and lifts
+it straight up by \SI{30}{\milli\meter}:
+$\delta\qvec^* = [90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T$. The yaw command adds
+no configuration-dependent model error, since $\bm{A}$ and $\bm{B}$ do not
+depend on $\theta_1$. Because a large yaw is not representable through the
+linearized Cartesian kinematics, the task-space controllers use cylindrical
+coordinates $(\rho_E,\ \theta_1,\ h_E)$, for which yaw is exactly linear, and
+command $\delta\bm{y}^* = [0,\ \pi/2,\ \SI{0.030}{\meter}]^T$; both
+controllers reach the same joint configuration.
+
+\paragraph{Range of validity.} The linear model is local. By the relative
+error in $\Mmat$ and in the linearized gravity vector, it stays within 10\%
+for joint excursions up to \SI{0.131}{\radian} (\ang{7.5}) about $\qvec_e$;
+the pitch part of the set point above (\ang{6.7}) and the regulator initial
+offset $[5^\circ,\ 5^\circ,\ 2^\circ]^T$ (\ang{7.3}) are within this radius. A
+nonlinear assessment of larger excursions is outside the scope of this work.
+
+%=======================================================================
+\section{Validation Plan}
+\label{sec:validation}
+%=======================================================================
+
+The hand derivation is verified against an independently constructed numerical
+model. Both compute the same physical quantities by different routes;
+agreement validates the analytical derivation and its software implementation
+simultaneously.
+
+\begin{enumerate}[label=\textbf{V\arabic*.},leftmargin=*]
+\item \textbf{Mass matrix.} $\left\|\Mmat_{\mathrm{hand}}(\qvec)
+- \Mmat_{\mathrm{num}}(\qvec)\right\| < \varepsilon_{\mathrm{tol}}$ at several
+randomly sampled feasible poses.
+
+\item \textbf{Gravity vector.} $\left\|\Gvec_{\mathrm{hand}}(\qvec)
+- \Gvec_{\mathrm{num}}(\qvec)\right\| < \varepsilon_{\mathrm{tol}}$, likewise.
+
+\item \textbf{Structural properties.} $\Mmat$ symmetric positive definite;
+$M_{12} = M_{13} = 0$; $G_1 = 0$ identically.
+
+\item \textbf{Skew-symmetry.} $\dot{\Mmat} - 2\Cmat$ skew-symmetric,
+confirming the Christoffel construction of Eq.~\eqref{eq:Cmat}.
+
+\item \textbf{Payload.} V1 and V2 repeated against a second numerical model
+carrying a \SI{2}{\kilo\gram} payload at the tip, and the collected constants
+verified to reduce to their unloaded values when
+$m_p = \ell_p = I_{p1} = I_{p2} = I_{p3} = 0$.
+\end{enumerate}
+
+\subsection{Results}
+
+All five checks pass. Testing was carried out at six configurations: the
+all-zero pose, one deliberately folded and elevated pose, and four sampled
+uniformly at random from the joint limits.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llc}
+\toprule
+Check & Quantity & Worst case over six poses \\
+\midrule
+V1 & $\|\Mmat_{\mathrm{hand}} - \Mmat_{\mathrm{num}}\| \,/\, \|\Mmat_{\mathrm{num}}\|$
+   & $2.8\times10^{-16}$ \\
+V2 & $\|\Gvec_{\mathrm{hand}} - \Gvec_{\mathrm{num}}\| \,/\, \|\Gvec_{\mathrm{num}}\|$
+   & $1.8\times10^{-16}$ \\
+V3 & $\|\Mmat - \Mmat^T\|$, $|M_{12}|$, $|M_{13}|$, $|G_1|$
+   & $0$ (exact) \\
+V3 & $\min\,\mathrm{eig}(\Mmat)$
+   & $\SI{0.0158}{\kilo\gram\meter\squared}$ \\
+V4 & $\|(\dot{\Mmat} - 2\Cmat) + (\dot{\Mmat} - 2\Cmat)^T\|$ (skew-symmetry)
+   & $1.4\times10^{-17}$ \\
+V4 & $\|\Cmat\dot{\qvec} - (\text{numerical velocity product})\|$
+   & $1.4\times10^{-15}$ \\
+V5 & V1 and V2 repeated with a \SI{2}{\kilo\gram} payload
+   & $4.3\times10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\caption{Validation results. All quantities are relative errors except where
+noted. Agreement is at machine precision throughout.}
+\end{table}
+
+Two structural properties are confirmed exactly rather than to tolerance:
+$M_{12} = M_{13} = 0$ at every pose, confirming the inertial decoupling of yaw
+from pitch, and $G_1 = 0$ at every pose, confirming that $\theta_1$ is cyclic.
+
+\paragraph{Diagnostic value of the paired checks.} The V1/V2 pair localizes
+errors by construction. The gravity vector depends only on link masses and
+centre-of-mass positions, whereas the mass matrix additionally depends on the
+inertia tensors. A fault in which V2 passes while V1 fails therefore implicates
+the inertia tensors specifically; the converse pattern implicates the joint axis
+conventions, since kinetic energy is quadratic in angular velocity and $\Mmat$
+is insensitive to the sign of a joint axis while $\Gvec$ is not. Both failure
+modes occurred during development and were isolated by this means.
+
+%=======================================================================
+\section{Physical Parameters}
+%=======================================================================
+
+Link lengths, radii and masses are selected to be representative of a
+collaborative manipulator in the \SI{3}{\kilo\gram} payload class, using the
+Franka Research~3 as a scale reference. They are not taken from any specific
+robot. The resulting maximum reach is approximately \SI{0.95}{\meter}.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llcc}
+\toprule
+Symbol & Description & Value & Units \\
+\midrule
+$\ell_1$ & Base link length & 0.330 & \si{\meter} \\
+$\ell_2$ & Upper arm length & 0.320 & \si{\meter} \\
+$\ell_3$ & Forearm length & 0.300 & \si{\meter} \\
+$R_1$ & Base link radius & 0.060 & \si{\meter} \\
+$R_2$ & Upper arm radius & 0.050 & \si{\meter} \\
+$R_3$ & Forearm radius & 0.040 & \si{\meter} \\
+$m_1$ & Base link mass & 4.00 & \si{\kilo\gram} \\
+$m_2$ & Upper arm mass & 3.00 & \si{\kilo\gram} \\
+$m_3$ & Forearm mass & 2.00 & \si{\kilo\gram} \\
+$d_1,d_2,d_3$ & Viscous friction (assumed) & 0.50 & \si{\newton\meter\second\per\radian} \\
+$g$ & Gravitational acceleration & 9.81 & \si{\meter\per\second\squared} \\
+\bottomrule
+\end{tabular}
+\caption{Physical parameters. Link radii are chosen independently of the masses;
+the links are not required to be of uniform density across the set.}
+\end{table}
+
+The derived constants of Eq.~\eqref{eq:PQS} follow:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llcc}
+\toprule
+Symbol & Description & Value & Units \\
+\midrule
+$P$   & $J_2 + m_3\ell_2^2$ & 0.309075 & \si{\kilo\gram\meter\squared} \\
+$Q$   & $J_3 + \tfrac14 m_3\ell_3^2$ & 0.060800 & \si{\kilo\gram\meter\squared} \\
+$S$   & $\tfrac12 m_3\ell_2\ell_3$ & 0.096000 & \si{\kilo\gram\meter\squared} \\
+$N_2$ & $g(\tfrac12 m_2 + m_3)\ell_2$ & 10.9872 & \si{\newton\meter} \\
+$N_3$ & $\tfrac12 g\,m_3\ell_3$ & 2.9430 & \si{\newton\meter} \\
+\bottomrule
+\end{tabular}
+\caption{Derived constants, unloaded configuration.}
+\end{table}
+
+\paragraph{Note on the elbow inertia.} $Q = \SI{0.0608}{\kilo\gram\meter\squared}$
+is a factor of five below $P = \SI{0.309}{\kilo\gram\meter\squared}$. The elbow
+is substantially the lighter joint and will therefore set the fastest
+closed-loop mode, which bears on the selection of the sample period.
+
+\paragraph{Payload.} Model-mismatch studies use $m_p = \SI{2}{\kilo\gram}$
+located at the tip ($\ell_p = \ell_3$), modeled as a \SI{0.1}{\meter} cube with
+$I_{p1} = I_{p2} = I_{p3} = \tfrac16 m_p d^2
+= \SI{3.33e-3}{\kilo\gram\meter\squared}$. The controller is designed assuming
+$m_p = 0$, so the payload introduces exactly the constant disturbance and model
+error that the integral control variants are intended to reject.
+
+%=======================================================================
+\section{Actuator Model}
+\label{sec:actuator}
+%=======================================================================
+
+Following Assumption~A4, each joint torque follows its command through a
+first-order lag,
+\begin{equation}
+\dot{\tau}_j = \frac{\tau_{c,j} - \tau_j}{\tau_{act}},
+\qquad \tau_{act} = \SI{5}{\milli\second},
+\label{eq:actuator}
+\end{equation}
+so the actual torques become states and the commanded torques become the
+inputs:
+\begin{equation}
+\delta\xvec = \begin{bmatrix}\delta\qvec \\ \delta\dot{\qvec} \\ \delta\tauvec\end{bmatrix} \in \mathbb{R}^9,
+\qquad
+\bm{A}_a = \begin{bmatrix} \bm{A} & \bm{B} \\ \bm{0}_{3\times6} & -\tfrac{1}{\tau_{act}}\bm{I}_3 \end{bmatrix},
+\qquad
+\bm{B}_a = \begin{bmatrix} \bm{0}_{6\times3} \\ \tfrac{1}{\tau_{act}}\bm{I}_3 \end{bmatrix}.
+\end{equation}
+
+\paragraph{Why \SI{5}{\milli\second}.} As stated in Assumption~A4, the lag
+represents the drive's closed-loop torque response
+together with command filtering and communication latency. The Franka
+Research~3 is used as the reference: its control interface closes the loop at
+\SI{1}{\kilo\hertz},\footnote{Franka Robotics, \emph{libfranka}
+documentation, \url{https://support.franka.de/docs/libfranka.html}.} and a
+command has been measured to act approximately \SI{2}{\milli\second} after it
+is sent.\footnote{Panda system identification of torque-controller delays,
+\url{https://github.com/zixinz990/panda-sysid}.} Choosing
+$\tau_{act} = \SI{5}{\milli\second}$ is 2.5 times slower than that latency, and
+is therefore conservative: a slower actuator adds more phase lag.
+
+\paragraph{Limits.} Torque limits remain the chosen values
+$[10,\ 30,\ 15]$~\si{\newton\meter}. The torque-rate limit is the Franka
+Research~3 value of \SI{1000}{\newton\meter\per\second} on every
+joint.\footnote{Franka Robotics, \emph{Robot and interface specifications},
+\url{https://frankarobotics.github.io/docs/control_parameters.html}.} Because
+$\dot{\tau} = (\tau_c - \tau)/\tau_{act}$, the conservative choice of
+$\tau_{act}$ makes the simulated torque rates up to 2.5 times lower than a
+\SI{2}{\milli\second} actuator would produce, so the rate check is optimistic
+by that factor. Both limits are treated as constant worst-case envelopes and
+are flagged, not enforced, in simulation.
+
+%=======================================================================
+\section{Sample Period}
+\label{sec:sample}
+%=======================================================================
+
+The sample period is $T = \SI{2}{\milli\second}$ (\SI{500}{\hertz}). The
+Franka Research~3 closes its joint loop at \SI{1}{\kilo\hertz}; sampling at
+half that rate is conservative, since slower sampling adds lag.
+\SI{500}{\hertz} is also the control frequency of commercial collaborative
+arms such as the Universal Robots e-Series. The period satisfies every
+criterion based on the arm's own modes:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+Criterion & Requirement & Limit \\
+\midrule
+Resolve fastest arm mode ($\tau_{\min} = \SI{105.2}{\milli\second}$) & $T \le \tau_{\min}/10$ & \SI{10.5}{\milli\second} \\
+Track the unstable mode (doubling time \SI{648}{\milli\second}) & $T \le t_{2}/20$ & \SI{32.4}{\milli\second} \\
+Nyquist, fastest arm mode & $T < \pi/|\lambda|_{\max}$ & \SI{330}{\milli\second} \\
+\bottomrule
+\end{tabular}
+\caption{Sample-period criteria at the pick pose. The binding limit is \SI{10.5}{\milli\second}.}
+\end{table}
+
+The actuator pole is not treated as a mode to resolve. It maps to
+$z = e^{-T/\tau_{act}} = 0.670$, a real pole well inside the unit circle and far
+below the Nyquist frequency ($1/\tau_{act} = \SI{200}{\radian\per\second}$
+against $\pi/T = \SI{1571}{\radian\per\second}$); it cannot alias, and the
+zero-order-hold discretization includes it exactly. The simulations integrate
+the plant at \SI{1}{\milli\second}, two steps per sample. The discrete model is
+\begin{equation}
+\bm{\Phi} = e^{\bm{A}_a T}, \qquad
+\bm{\Gamma} = \int_0^{T} e^{\bm{A}_a \sigma}\,d\sigma\;\bm{B}_a .
+\end{equation}
+
+%=======================================================================
+\section{Verification of Controllability}
+\label{sec:ctrb}
+%=======================================================================
+
+The discrete pair $(\bm{\Phi}, \bm{\Gamma})$ at the pick pose, $T = \SI{2}{\milli\second}$,
+is controllable if the controllability matrix
+\begin{equation}
+\bm{\mathcal{C}} = \begin{bmatrix} \bm{\Gamma} & \bm{\Phi}\bm{\Gamma} & \bm{\Phi}^2\bm{\Gamma} & \cdots & \bm{\Phi}^{8}\bm{\Gamma} \end{bmatrix} \in \mathbb{R}^{9\times27}
+\end{equation}
+has rank $n = 9$. The rank is computed numerically from the singular values
+of $\bm{\mathcal{C}}$ (MATLAB \texttt{rank}), counting those above the
+tolerance $\max(\text{size})\,\epsilon\,\sigma_{\max}$:
+\begin{equation}
+\sigma_{\max} = 4.473\mathrm{e}{-1},\qquad
+\sigma_{\min} = 2.698\mathrm{e}{-5},\qquad
+\text{tol} = 2.682\mathrm{e}{-15},\qquad
+\operatorname{rank}\bm{\mathcal{C}} = 9.
+\end{equation}
+Because $\bm{\Phi} \approx \bm{I}$ at this sample rate, the columns of
+$\bm{\mathcal{C}}$ are nearly parallel and $\sigma_{\min}/\sigma_{\max} = 6.032\mathrm{e}{-5}$.
+The result is therefore cross-checked with the Popov--Belevitch--Hautus test,
+$\operatorname{rank}\begin{bmatrix}\bm{\Phi} - z_i\bm{I} & \bm{\Gamma}\end{bmatrix} = 9$,
+which holds at every eigenvalue $z_i$ of $\bm{\Phi}$, including the repeated
+actuator eigenvalue. \textbf{The discrete system is controllable.}
+The matrix is shown below in three $9\times9$ blocks.
+
+{\scriptsize
+\setlength{\arraycolsep}{1.6pt}
+\begin{equation*}
+\begin{bmatrix}\bm{\Gamma} & \bm{\Phi}\bm{\Gamma} & \bm{\Phi}^2\bm{\Gamma}\end{bmatrix} =
+\left[\begin{array}{ccc|ccc|ccc}
+5.914\mathrm{e}{-7} & 0 & 0 & 3.724\mathrm{e}{-6} & 0 & 0 & 9.036\mathrm{e}{-6} & 0 & 0 \\
+0 & 8.243\mathrm{e}{-7} & -1.246\mathrm{e}{-6} & 0 & 5.176\mathrm{e}{-6} & -7.785\mathrm{e}{-6} & 0 & 1.252\mathrm{e}{-5} & -1.872\mathrm{e}{-5} \\
+0 & -1.246\mathrm{e}{-6} & 5.847\mathrm{e}{-6} & 0 & -7.785\mathrm{e}{-6} & 3.656\mathrm{e}{-5} & 0 & -1.872\mathrm{e}{-5} & 8.798\mathrm{e}{-5} \\
+8.591\mathrm{e}{-4} & 0 & 0 & 2.184\mathrm{e}{-3} & 0 & 0 & 3.069\mathrm{e}{-3} & 0 & 0 \\
+0 & 1.196\mathrm{e}{-3} & -1.806\mathrm{e}{-3} & 0 & 3.028\mathrm{e}{-3} & -4.533\mathrm{e}{-3} & 0 & 4.232\mathrm{e}{-3} & -6.270\mathrm{e}{-3} \\
+0 & -1.806\mathrm{e}{-3} & 8.476\mathrm{e}{-3} & 0 & -4.533\mathrm{e}{-3} & 2.130\mathrm{e}{-2} & 0 & -6.270\mathrm{e}{-3} & 2.950\mathrm{e}{-2} \\
+3.297\mathrm{e}{-1} & 0 & 0 & 2.210\mathrm{e}{-1} & 0 & 0 & 1.481\mathrm{e}{-1} & 0 & 0 \\
+0 & 3.297\mathrm{e}{-1} & 0 & 0 & 2.210\mathrm{e}{-1} & 0 & 0 & 1.481\mathrm{e}{-1} & 0 \\
+0 & 0 & 3.297\mathrm{e}{-1} & 0 & 0 & 2.210\mathrm{e}{-1} & 0 & 0 & 1.481\mathrm{e}{-1}
+\end{array}\right]
+\end{equation*}
+\begin{equation*}
+\begin{bmatrix}\bm{\Phi}^3\bm{\Gamma} & \bm{\Phi}^4\bm{\Gamma} & \bm{\Phi}^5\bm{\Gamma}\end{bmatrix} =
+\left[\begin{array}{ccc|ccc|ccc}
+1.580\mathrm{e}{-5} & 0 & 0 & 2.353\mathrm{e}{-5} & 0 & 0 & 3.191\mathrm{e}{-5} & 0 & 0 \\
+0 & 2.182\mathrm{e}{-5} & -3.243\mathrm{e}{-5} & 0 & 3.239\mathrm{e}{-5} & -4.781\mathrm{e}{-5} & 0 & 4.376\mathrm{e}{-5} & -6.414\mathrm{e}{-5} \\
+0 & -3.243\mathrm{e}{-5} & 1.525\mathrm{e}{-4} & 0 & -4.781\mathrm{e}{-5} & 2.251\mathrm{e}{-4} & 0 & -6.414\mathrm{e}{-5} & 3.022\mathrm{e}{-4} \\
+3.657\mathrm{e}{-3} & 0 & 0 & 4.048\mathrm{e}{-3} & 0 & 0 & 4.306\mathrm{e}{-3} & 0 & 0 \\
+0 & 5.015\mathrm{e}{-3} & -7.345\mathrm{e}{-3} & 0 & 5.516\mathrm{e}{-3} & -7.978\mathrm{e}{-3} & 0 & 5.829\mathrm{e}{-3} & -8.318\mathrm{e}{-3} \\
+0 & -7.345\mathrm{e}{-3} & 3.461\mathrm{e}{-2} & 0 & -7.978\mathrm{e}{-3} & 3.765\mathrm{e}{-2} & 0 & -8.318\mathrm{e}{-3} & 3.932\mathrm{e}{-2} \\
+9.930\mathrm{e}{-2} & 0 & 0 & 6.656\mathrm{e}{-2} & 0 & 0 & 4.462\mathrm{e}{-2} & 0 & 0 \\
+0 & 9.930\mathrm{e}{-2} & 0 & 0 & 6.656\mathrm{e}{-2} & 0 & 0 & 4.462\mathrm{e}{-2} & 0 \\
+0 & 0 & 9.930\mathrm{e}{-2} & 0 & 0 & 6.656\mathrm{e}{-2} & 0 & 0 & 4.462\mathrm{e}{-2}
+\end{array}\right]
+\end{equation*}
+\begin{equation*}
+\begin{bmatrix}\bm{\Phi}^6\bm{\Gamma} & \bm{\Phi}^7\bm{\Gamma} & \bm{\Phi}^8\bm{\Gamma}\end{bmatrix} =
+\left[\begin{array}{ccc|ccc|ccc}
+4.070\mathrm{e}{-5} & 0 & 0 & 4.977\mathrm{e}{-5} & 0 & 0 & 5.901\mathrm{e}{-5} & 0 & 0 \\
+0 & 5.562\mathrm{e}{-5} & -8.095\mathrm{e}{-5} & 0 & 6.777\mathrm{e}{-5} & -9.791\mathrm{e}{-5} & 0 & 8.007\mathrm{e}{-5} & -1.148\mathrm{e}{-4} \\
+0 & -8.095\mathrm{e}{-5} & 3.817\mathrm{e}{-4} & 0 & -9.791\mathrm{e}{-5} & 4.621\mathrm{e}{-4} & 0 & -1.148\mathrm{e}{-4} & 5.424\mathrm{e}{-4} \\
+4.475\mathrm{e}{-3} & 0 & 0 & 4.585\mathrm{e}{-3} & 0 & 0 & 4.654\mathrm{e}{-3} & 0 & 0 \\
+0 & 6.017\mathrm{e}{-3} & -8.462\mathrm{e}{-3} & 0 & 6.121\mathrm{e}{-3} & -8.478\mathrm{e}{-3} & 0 & 6.169\mathrm{e}{-3} & -8.410\mathrm{e}{-3} \\
+0 & -8.462\mathrm{e}{-3} & 4.007\mathrm{e}{-2} & 0 & -8.478\mathrm{e}{-3} & 4.022\mathrm{e}{-2} & 0 & -8.410\mathrm{e}{-3} & 3.997\mathrm{e}{-2} \\
+2.991\mathrm{e}{-2} & 0 & 0 & 2.005\mathrm{e}{-2} & 0 & 0 & 1.344\mathrm{e}{-2} & 0 & 0 \\
+0 & 2.991\mathrm{e}{-2} & 0 & 0 & 2.005\mathrm{e}{-2} & 0 & 0 & 1.344\mathrm{e}{-2} & 0 \\
+0 & 0 & 2.991\mathrm{e}{-2} & 0 & 0 & 2.005\mathrm{e}{-2} & 0 & 0 & 1.344\mathrm{e}{-2}
+\end{array}\right]
+\end{equation*}
+}
+
+%=======================================================================
+\section{Verification of Observability}
+\label{sec:obsv}
+%=======================================================================
+
+Observability is checked for the realistic measurement: joint angles only,
+from the encoders,
+\begin{equation}
+\bm{y} = \bm{C}_y\,\delta\xvec, \qquad
+\bm{C}_y = \begin{bmatrix} \bm{I}_3 & \bm{0}_{3\times3} & \bm{0}_{3\times3} \end{bmatrix}.
+\end{equation}
+The pair $(\bm{\Phi}, \bm{C}_y)$ is observable if
+\begin{equation}
+\bm{\mathcal{O}} = \begin{bmatrix} \bm{C}_y \\ \bm{C}_y\bm{\Phi} \\ \vdots \\ \bm{C}_y\bm{\Phi}^{8} \end{bmatrix} \in \mathbb{R}^{27\times9}
+\end{equation}
+has rank 9. Computed as above:
+\begin{equation}
+\sigma_{\max} = 3.003,\qquad
+\sigma_{\min} = 2.004\mathrm{e}{-5},\qquad
+\text{tol} = 1.800\mathrm{e}{-14},\qquad
+\operatorname{rank}\bm{\mathcal{O}} = 9,
+\end{equation}
+confirmed by
+$\operatorname{rank}\begin{bmatrix}\bm{\Phi} - z_i\bm{I} \\ \bm{C}_y\end{bmatrix} = 9$
+at every eigenvalue. \textbf{The discrete system is observable from joint
+angles alone.} The task-space output $\bm{C}_y = [\bm{J}(\qvec_e)\ \bm{0}\ \bm{0}]$
+gives the same rank, since $\bm{J}(\qvec_e)$ is nonsingular at the pick pose, and
+full-state measurement is observable trivially. The matrix is shown in three
+$9\times9$ blocks.
+
+{\scriptsize
+\setlength{\arraycolsep}{1.6pt}
+\begin{equation*}
+\begin{bmatrix}\bm{C}_y \\ \bm{C}_y\bm{\Phi} \\ \bm{C}_y\bm{\Phi}^2\end{bmatrix} =
+\left[\begin{array}{ccc|ccc|ccc}
+1.000 & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
+0 & 1.000 & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
+0 & 0 & 1.000 & 0 & 0 & 0 & 0 & 0 & 0 \\
+1.000 & 0 & 0 & 1.998\mathrm{e}{-3} & 0 & 0 & 4.295\mathrm{e}{-6} & 0 & 0 \\
+0 & 1.000 & 9.163\mathrm{e}{-6} & 0 & 1.997\mathrm{e}{-3} & 5.144\mathrm{e}{-6} & 0 & 5.982\mathrm{e}{-6} & -9.030\mathrm{e}{-6} \\
+0 & -1.141\mathrm{e}{-4} & 9.999\mathrm{e}{-1} & 0 & 5.062\mathrm{e}{-6} & 1.976\mathrm{e}{-3} & 0 & -9.030\mathrm{e}{-6} & 4.238\mathrm{e}{-5} \\
+1.000 & 0 & 0 & 3.990\mathrm{e}{-3} & 0 & 0 & 1.522\mathrm{e}{-5} & 0 & 0 \\
+0 & 1.000 & 3.592\mathrm{e}{-5} & 0 & 3.987\mathrm{e}{-3} & 2.041\mathrm{e}{-5} & 0 & 2.112\mathrm{e}{-5} & -3.170\mathrm{e}{-5} \\
+0 & -4.524\mathrm{e}{-4} & 9.996\mathrm{e}{-1} & 0 & 1.976\mathrm{e}{-5} & 3.904\mathrm{e}{-3} & 0 & -3.170\mathrm{e}{-5} & 1.489\mathrm{e}{-4}
+\end{array}\right]
+\end{equation*}
+\begin{equation*}
+\begin{bmatrix}\bm{C}_y\bm{\Phi}^3 \\ \bm{C}_y\bm{\Phi}^4 \\ \bm{C}_y\bm{\Phi}^5\end{bmatrix} =
+\left[\begin{array}{ccc|ccc|ccc}
+1.000 & 0 & 0 & 5.978\mathrm{e}{-3} & 0 & 0 & 3.056\mathrm{e}{-5} & 0 & 0 \\
+0 & 1.000 & 7.921\mathrm{e}{-5} & 0 & 5.970\mathrm{e}{-3} & 4.556\mathrm{e}{-5} & 0 & 4.228\mathrm{e}{-5} & -6.304\mathrm{e}{-5} \\
+0 & -1.009\mathrm{e}{-3} & 9.991\mathrm{e}{-1} & 0 & 4.337\mathrm{e}{-5} & 5.785\mathrm{e}{-3} & 0 & -6.304\mathrm{e}{-5} & 2.964\mathrm{e}{-4} \\
+1.000 & 0 & 0 & 7.961\mathrm{e}{-3} & 0 & 0 & 4.885\mathrm{e}{-5} & 0 & 0 \\
+0 & 1.000 & 1.380\mathrm{e}{-4} & 0 & 7.947\mathrm{e}{-3} & 8.035\mathrm{e}{-5} & 0 & 6.735\mathrm{e}{-5} & -9.977\mathrm{e}{-5} \\
+0 & -1.780\mathrm{e}{-3} & 9.984\mathrm{e}{-1} & 0 & 7.519\mathrm{e}{-5} & 7.620\mathrm{e}{-3} & 0 & -9.977\mathrm{e}{-5} & 4.694\mathrm{e}{-4} \\
+1.000 & 0 & 0 & 9.939\mathrm{e}{-3} & 0 & 0 & 6.909\mathrm{e}{-5} & 0 & 0 \\
+0 & 1.000 & 2.112\mathrm{e}{-4} & 0 & 9.918\mathrm{e}{-3} & 1.245\mathrm{e}{-4} & 0 & 9.493\mathrm{e}{-5} & -1.397\mathrm{e}{-4} \\
+0 & -2.758\mathrm{e}{-3} & 9.976\mathrm{e}{-1} & 0 & 1.145\mathrm{e}{-4} & 9.409\mathrm{e}{-3} & 0 & -1.397\mathrm{e}{-4} & 6.577\mathrm{e}{-4}
+\end{array}\right]
+\end{equation*}
+\begin{equation*}
+\begin{bmatrix}\bm{C}_y\bm{\Phi}^6 \\ \bm{C}_y\bm{\Phi}^7 \\ \bm{C}_y\bm{\Phi}^8\end{bmatrix} =
+\left[\begin{array}{ccc|ccc|ccc}
+1.000 & 0 & 0 & 1.191\mathrm{e}{-2} & 0 & 0 & 9.062\mathrm{e}{-5} & 0 & 0 \\
+0 & 1.001 & 2.979\mathrm{e}{-4} & 0 & 1.188\mathrm{e}{-2} & 1.779\mathrm{e}{-4} & 0 & 1.241\mathrm{e}{-4} & -1.812\mathrm{e}{-4} \\
+0 & -3.938\mathrm{e}{-3} & 9.965\mathrm{e}{-1} & 0 & 1.607\mathrm{e}{-4} & 1.115\mathrm{e}{-2} & 0 & -1.812\mathrm{e}{-4} & 8.543\mathrm{e}{-4} \\
+1.000 & 0 & 0 & 1.388\mathrm{e}{-2} & 0 & 0 & 1.130\mathrm{e}{-4} & 0 & 0 \\
+0 & 1.001 & 3.970\mathrm{e}{-4} & 0 & 1.384\mathrm{e}{-2} & 2.402\mathrm{e}{-4} & 0 & 1.542\mathrm{e}{-4} & -2.236\mathrm{e}{-4} \\
+0 & -5.316\mathrm{e}{-3} & 9.953\mathrm{e}{-1} & 0 & 2.131\mathrm{e}{-4} & 1.285\mathrm{e}{-2} & 0 & -2.236\mathrm{e}{-4} & 1.055\mathrm{e}{-3} \\
+1.000 & 0 & 0 & 1.584\mathrm{e}{-2} & 0 & 0 & 1.359\mathrm{e}{-4} & 0 & 0 \\
+0 & 1.001 & 5.077\mathrm{e}{-4} & 0 & 1.579\mathrm{e}{-2} & 3.113\mathrm{e}{-4} & 0 & 1.848\mathrm{e}{-4} & -2.659\mathrm{e}{-4} \\
+0 & -6.885\mathrm{e}{-3} & 9.939\mathrm{e}{-1} & 0 & 2.711\mathrm{e}{-4} & 1.451\mathrm{e}{-2} & 0 & -2.659\mathrm{e}{-4} & 1.256\mathrm{e}{-3}
+\end{array}\right]
+\end{equation*}
+}
+Columns are partitioned as $[\delta\qvec \mid \delta\dot{\qvec} \mid \delta\tauvec]$.
+
+%=======================================================================
+\section{Open-Loop Characteristics at the Pick Pose}
+\label{sec:openloop}
+%=======================================================================
+
+The eigenvalues $z_i$ of $\bm{\Phi}$ are mapped to equivalent continuous
+eigenvalues $\lambda_i = \ln(z_i)/T$, from which the natural frequency
+$\omega_n = |\lambda|$, damping ratio $\zeta = -\operatorname{Re}(\lambda)/\omega_n$
+and time constant $\tau = -1/\operatorname{Re}(\lambda)$ follow. Discrete
+stability requires $|z_i| < 1$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{openLoopPoles_pickPose.pdf}
+\caption{Open-loop discrete poles at the pick pose, $T = \SI{2}{\milli\second}$,
+$\tau_{act} = \SI{5}{\milli\second}$. The three actuator poles coincide at
+$z = 0.670$; the arm's six poles cluster near $z = 1$ (right).}
+\label{fig:olpoles}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lcccccc}
+\toprule
+Mode & $z$ & $\lambda$ [\si{\per\second}] & $\omega_n$ [\si{\radian\per\second}] & $\zeta$ & $\tau$ [\si{\milli\second}] & Stability \\
+\midrule
+Pitch, shoulder--elbow opposed & 1.002141 & +1.0692 & 1.0692 & -1 & -935.3 & unstable \\
+Yaw angle (free integrator) & 1.000000 & +0.0000 & 0.0000 & --- & $\infty$ & marginal \\
+Yaw rate & 0.997558 & -1.2227 & 1.2227 & +1 & 817.9 & stable \\
+Pitch oscillation, elbow-dominant & 0.994559 $\pm$ 0.006969$j$ & -2.7156 $\pm$ 3.5033$j$ & 4.4325 & 0.613 & 368.2 & stable \\
+Pitch, elbow fast & 0.981168 & -9.5057 & 9.5057 & +1 & 105.2 & stable \\
+Actuator 1 & 0.670320 & -200.0000 & 200.0000 & +1 & 5.0 & stable \\
+Actuator 2 & 0.670320 & -200.0000 & 200.0000 & +1 & 5.0 & stable \\
+Actuator 3 & 0.670320 & -200.0000 & 200.0000 & +1 & 5.0 & stable \\
+\bottomrule
+\end{tabular}
+\caption{Open-loop characteristics at the pick pose, slowest first. The
+complex pair is one oscillatory mode; all other poles are real, with
+$\zeta = +1$ for a stable real pole, $-1$ for an unstable one, and undefined
+for the integrator. The negative $\tau$ of the unstable mode is the e-folding
+time of its growth (doubling time \SI{648}{\milli\second}).}
+\label{tab:olchar}
+\end{table}
+
+The eigenvectors, in the same order and each scaled so its largest entry is
+one, identify the states that participate in each mode; the complex pair is
+shown by the real and imaginary parts of one eigenvector:
+{\small
+\begin{equation}
+\bm{V} = \begin{bmatrix}
+0 & 1.000 & -0.818 & 0 & 0 & 0 & 0 & 0 & 0 \\
+0.935 & 0 & 0 & -0.049 & 0.078 & 0.032 & 0 & 0 & 0 \\
+-0.792 & 0 & 0 & -0.138 & -0.178 & -0.105 & 0 & 0 & 0.001 \\
+0 & 0 & 1.000 & 0 & 0 & 0 & -0.012 & 0 & 0 \\
+1.000 & 0 & 0 & -0.141 & -0.385 & -0.308 & 0 & -0.018 & 0.028 \\
+-0.846 & 0 & 0 & 1.000 & 0 & 1.000 & 0 & 0.028 & -0.130 \\
+0 & 0 & 0 & 0 & 0 & 0 & 1.000 & 0 & 0 \\
+0 & 0 & 0 & 0 & 0 & 0 & 0 & 1.000 & 0 \\
+0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 1.000
+\end{bmatrix}
+\end{equation}
+}
+with rows ordered $[\theta_1,\ \theta_2,\ \theta_3,\ \dot\theta_1,\ \dot\theta_2,\ \dot\theta_3,\ \tau_1,\ \tau_2,\ \tau_3]$.
+
+\paragraph{Summary.} The open-loop plant is unstable: the pitch mode in which
+the shoulder and elbow move in opposition lies outside the unit circle at
+$z = 1.0021$, and the yaw integrator sits on it at $z = 1$. The elbow-dominant
+pitch oscillation ($\omega_n = \SI{4.43}{\radian\per\second}$, $\zeta = 0.613$),
+the remaining pitch and yaw-rate modes and the three actuator modes are stable.
+Since the system is both controllable and observable
+(Sections~\ref{sec:ctrb}--\ref{sec:obsv}), all nine modes can be placed by
+feedback, and the unstable and marginal modes must be.
+
+%=======================================================================
+%  APPENDIX: numerical state-space models at the pick pose
+%  Requires the macros already defined in the preamble:
+%    \Mmat \Gvec \Dv \qvec \uvec \Izz  (and siunitx, bm)
+%=======================================================================
+\appendix
+\section{Numerical State-Space Models}
+\label{app:numerical}
+
+This appendix collects the linearized state-space matrices at the pick pose
+of Section~\ref{sec:posechoice}, evaluated with and without the
+\SI{2}{\kilo\gram} payload of Section~12. The unloaded model is the design
+model; the loaded model is the plant used in the model-mismatch studies.
+
+Throughout, the state and input are
+\begin{equation}
+\delta\bm{x} = \begin{bmatrix}\delta\theta_1 & \delta\theta_2 & \delta\theta_3 &
+\delta\dot\theta_1 & \delta\dot\theta_2 & \delta\dot\theta_3\end{bmatrix}^T,
+\qquad
+\delta\bm{u} = \begin{bmatrix}\delta\tau_1 & \delta\tau_2 & \delta\tau_3\end{bmatrix}^T,
+\end{equation}
+measured as deviations from the equilibrium $(\qvec_e,\bm{0})$ and
+$\uvec_e = \Gvec(\qvec_e)$. The output matrices are
+$\bm{C}_y = \bm{I}_6$ and $\bm{D}_y = \bm{0}_{6\times3}$ in both cases.
+Viscous damping is $\Dv = 0.5\,\bm{I}_3$ throughout. The pose has
+$\theta_1 = 0$; the model is independent of $\theta_1$.
+
+\subsection{Collected Constants}
+
+The constants $P$, $Q$, $S$, $N_2$ and $N_3$ are \emph{pose-independent}:
+they depend only on the link and payload parameters. Only $\Izz$ varies with
+configuration.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+ & Unloaded & Loaded (\SI{2}{\kilo\gram}) & Ratio \\
+\midrule
+$P$ [\si{\kilo\gram\meter\squared}] & 0.30907 & 0.51388 & 1.663 \\
+$Q$ [\si{\kilo\gram\meter\squared}] & 0.06080 & 0.24413 & 4.015 \\
+$S$ [\si{\kilo\gram\meter\squared}] & 0.09600 & 0.28800 & 3.000 \\
+$N_2$ [\si{\newton\meter}] & 10.98720 & 17.26560 & 1.571 \\
+$N_3$ [\si{\newton\meter}] & 2.94300 & 8.82900 & 3.000 \\
+$\Izz(\qvec_e)$ [\si{\kilo\gram\meter\squared}] & 0.40893 & 0.81726 & 1.999 \\
+\bottomrule
+\end{tabular}
+\caption{Collected constants and the yaw inertia at the pick pose.}
+\label{tab:appconst}
+\end{table}
+
+\subsection{Pick Pose}
+
+\begin{equation}\qvec_e = \begin{bmatrix} 0.0000 & 0.1228 & -1.2365\end{bmatrix}^T\ \si{\radian}\end{equation}
+
+\subsubsection*{Unloaded}
+
+\begin{equation}
+\Mmat = \begin{bmatrix}
+  0.40893 & 0 & 0 \\
+  0 & 0.43288 & 0.09230 \\
+  0 & 0.09230 & 0.06080
+\end{bmatrix},\qquad
+\bm{K}_g = \begin{bmatrix}
+  0 & 0 & 0 \\
+  0 & 1.2950 & 2.6408 \\
+  0 & 2.6408 & 2.6408
+\end{bmatrix}
+\end{equation}
+\begin{equation}\uvec_e = \Gvec(\qvec_e) = \begin{bmatrix} 0 & 12.2034 & 1.2989\end{bmatrix}^T\ \si{\newton\meter},\qquad \|\uvec_e\| = 12.2723\ \si{\newton\meter}\end{equation}
+\begin{equation}
+\bm{A} = \left[\begin{array}{ccc|ccc}
+  0 & 0 & 0 & 1.0000 & 0 & 0 \\
+  0 & 0 & 0 & 0 & 1.0000 & 0 \\
+  0 & 0 & 0 & 0 & 0 & 1.0000 \\
+\hline
+  0 & 0 & 0 & -1.2227 & 0 & 0 \\
+  0 & 9.2708 & 4.6735 & 0 & -1.7079 & 2.5928 \\
+  0 & -57.5086 & -50.5296 & 0 & 2.5928 & -12.1597
+\end{array}\right]
+\end{equation}
+\begin{equation}
+\bm{B} = \left[\begin{array}{ccc}
+  0 & 0 & 0 \\
+  0 & 0 & 0 \\
+  0 & 0 & 0 \\
+\hline
+  2.4454 & 0 & 0 \\
+  0 & 3.4158 & -5.1855 \\
+  0 & -5.1855 & 24.3195
+\end{array}\right]
+\end{equation}
+\begin{equation}\lambda(\bm{A}) = \{\, -9.5057,\ \ -2.7156\pm3.5033j,\ \ -1.2227,\ \ +0.0000,\ \ +1.0692 \,\}\ \si{\per\second}\end{equation}
+\noindent $\mathrm{cond}(\Mmat) = 11.6061$; right-half-plane poles: 1.\\
+
+\subsubsection*{Loaded, $m_p = \SI{2}{\kilo\gram}$}
+
+\begin{equation}
+\Mmat = \begin{bmatrix}
+  0.81726 & 0 & 0 \\
+  0 & 0.94701 & 0.33863 \\
+  0 & 0.33863 & 0.24413
+\end{bmatrix},\qquad
+\bm{K}_g = \begin{bmatrix}
+  0 & 0 & 0 \\
+  0 & 5.8076 & 7.9225 \\
+  0 & 7.9225 & 7.9225
+\end{bmatrix}
+\end{equation}
+\begin{equation}\uvec_e = \Gvec(\qvec_e) = \begin{bmatrix} 0 & 21.0324 & 3.8968\end{bmatrix}^T\ \si{\newton\meter},\qquad \|\uvec_e\| = 21.3903\ \si{\newton\meter}\end{equation}
+\begin{equation}
+\bm{A} = \left[\begin{array}{ccc|ccc}
+  0 & 0 & 0 & 1.0000 & 0 & 0 \\
+  0 & 0 & 0 & 0 & 1.0000 & 0 \\
+  0 & 0 & 0 & 0 & 0 & 1.0000 \\
+\hline
+  0 & 0 & 0 & -0.6118 & 0 & 0 \\
+  0 & 10.8562 & 6.4251 & 0 & -1.0476 & 1.4531 \\
+  0 & -47.5100 & -41.3637 & 0 & 1.4531 & -4.0636
+\end{array}\right]
+\end{equation}
+\begin{equation}
+\bm{B} = \left[\begin{array}{ccc}
+  0 & 0 & 0 \\
+  0 & 0 & 0 \\
+  0 & 0 & 0 \\
+\hline
+  1.2236 & 0 & 0 \\
+  0 & 2.0951 & -2.9061 \\
+  0 & -2.9061 & 8.1272
+\end{array}\right]
+\end{equation}
+\begin{equation}\lambda(\bm{A}) = \{\, -3.6194,\ \ -1.3900\pm5.3762j,\ \ -0.6118,\ \ +0.0000,\ \ +1.2884 \,\}\ \si{\per\second}\end{equation}
+\noindent $\mathrm{cond}(\Mmat) = 10.0770$; right-half-plane poles: 1.\\
+
+\subsection{Summary}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lccccc}
+\toprule
+Case & $\Izz$ & $\|\uvec_e\|$ [\si{\newton\meter}] &
+$\mathrm{cond}(\Mmat)$ & RHP & $\lambda_{\max}$ [\si{\per\second}] \\
+\midrule
+Unloaded & 0.4089 & 12.2723 & 11.61 & 1 & $+1.0692$ \\
+Loaded & 0.8173 & 21.3903 & 10.08 & 1 & $+1.2884$ \\
+\bottomrule
+\end{tabular}
+\caption{Summary at the pick pose. $\lambda_{\max}$ is the most unstable
+eigenvalue. Both cases are open-loop unstable.}
+\end{table}
+
+\end{document}

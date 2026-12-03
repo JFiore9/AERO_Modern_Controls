@@ -6,7 +6,9 @@ function plot3DOF(t, y, yStar, ue, tauMax, tauDotMax, titleStr, figNum, limFlag,
 % ts (optional) switches the left column to task space:
 %   ts.dp       - (N x 3) end-effector displacement [m], from taskPos3DOF
 %   ts.dpTarget - (3x1) commanded displacement y_m [m]
-%   ts.band     - settling half-width [m]
+%   ts.band     - settling half-width [m], scalar or 3x1
+%   ts.scale    - (optional) 1x3 plot scale per channel (default 1e3, m -> mm)
+%   ts.labels   - (optional) 1x3 cell of y-labels (default Delta x, y, z [mm])
 % Omit ts for the original joint-space plot.
     taskSpace = nargin >= 10 && ~isempty(ts);
     if limFlag, cFlag = [0.85 0 0]; else, cFlag = [0 0.5 0]; end   % red = limits exceeded
@@ -15,13 +17,17 @@ function plot3DOF(t, y, yStar, ue, tauMax, tauDotMax, titleStr, figNum, limFlag,
 
     if taskSpace
         % ---- end-effector position (left column), fixed settling band ----
-        ax = 'xyz';
+        scl = 1e3*[1 1 1];
+        lab = {'$\Delta x$ [mm]', '$\Delta y$ [mm]', '$\Delta z$ [mm]'};
+        if isfield(ts, 'scale'),  scl = ts.scale;  end
+        if isfield(ts, 'labels'), lab = ts.labels; end
+        bnd = ts.band(:) .* ones(3,1);
         for j = 1:3
-            subplot(4,2,2*j-1); plot(t, 1e3*ts.dp(:,j)); grid on; hold on
-            sf = 1e3*ts.dpTarget(j);
+            subplot(4,2,2*j-1); plot(t, scl(j)*ts.dp(:,j)); grid on; hold on
+            sf = scl(j)*ts.dpTarget(j);
             yline(sf, 'k--');                                % target
-            yline(sf + 1e3*ts.band*[-1 1], 'k:');            % +/-band
-            ylabel(sprintf('$\\Delta %s$ [mm]', ax(j)))
+            yline(sf + scl(j)*bnd(j)*[-1 1], 'k:');          % +/-band
+            ylabel(lab{j})
         end
     else
         % ---- joint angles (left column) with rise/settle markers ----
