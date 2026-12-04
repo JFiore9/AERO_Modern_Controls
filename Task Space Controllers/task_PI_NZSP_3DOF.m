@@ -83,27 +83,28 @@ y_m_rad = y_m;
 x_k     = [pi/180 * x_k(1:6); x_k(7:9)];
 
 Q = eye(9);
-Q(1,1) = 111000; % theta1
-Q(2,2) = 32800; % theta2
-Q(3,3) = 36; % theta3
-Q(4,4) = 4.5; % theta1Dot
-Q(5,5) = 3.5; % theta2Dot
-Q(6,6) = 7580; % theta3Dot
-Q(7,7) = 0.5; % tau1
-Q(8,8) = 1; % tau2
-Q(9,9) = 24; % tau3
+Q(1,1) = 1460000; % theta1
+Q(2,2) = 693; % theta2
+Q(3,3) = 3; % theta3
+Q(4,4) = 117000; % theta1Dot
+Q(5,5) = 0.5; % theta2Dot
+Q(6,6) = 0.5; % theta3Dot
+Q(7,7) = 23; % tau1
+Q(8,8) = 0.5; % tau2
+Q(9,9) = 0.5; % tau3
 
 R = eye(3);
-R(1,1) = 32; % tau1 command
-R(2,2) = 3; % tau2 command
-R(3,3) = 340; % tau3 command
+R(1,1) = 346000; % tau1 command
+R(2,2) = 48; % tau2 command
+R(3,3) = 11.5; % tau3 command
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(3);
-Qi(1,1) = 4400;       % theta1 Error
-Qi(2,2) = 316200;       % theta2 Error
-Qi(3,3) = 314800;       % theta3 Error
+Qi(1,1) = 0.5;       % theta1 Error
+Qi(2,2) = 0.5;       % theta2 Error
+Qi(3,3) = 1;       % theta3 Error
+Di = diag(1./[2e-3, deg2rad(1.8), 0.6e-3]); Qi = Di'*Qi*Di;   % scale integrator errors to settling-band units (rho 2 mm, theta1 1.8 deg, z 0.6 mm): Qi entries above are per band, not per m or rad
 
 stepSize = 0.001;
 t0_s = 0;
@@ -122,12 +123,12 @@ tf_s = 8;
 % ==========================
 
     
-band = 5e-3;                             % [m] settling half-width
+band = 2e-3;                             % [m] settling half-width
 dp   = taskPos3DOF(y, qe, prm);          % Cartesian displacement [m]
 p    = pe' + dp;                         % hand position [m]
 rhoE = hypot(pe(1), pe(2));
 dcyl = [hypot(p(:,1), p(:,2)) - rhoE, deg2rad(y(:,1)), p(:,3) - pe(3)];   % [m, rad, m]
-bandCyl = [band; band/rhoE; band];       % yaw band = 5 mm of arc at the hand
+bandCyl = [band; 0.02*abs(y_m(2)); 0.02*abs(y_m(3))];   % rho: 2 mm (zero step); theta1, z: 2% of step
 scl  = [1e3, 180/pi, 1e3];
 unit = {'mm', 'deg', 'mm'};
 nm   = {'\Delta\rho', '\Delta\theta_1', '\Delta z'};

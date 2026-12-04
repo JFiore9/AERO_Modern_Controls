@@ -81,29 +81,29 @@ H = [1, 0, 0, 0, 0, 0, 0, 0, 0;
 % State weighting matrix 
 % (n x n) - square, # of states
 Q = eye(n);
-Q(1,1) = 1.5;   % theta1, base yaw         
-Q(2,2) = 1920;   % theta2, shoulder         
-Q(3,3) = 25800;   % theta3, elbow            
-Q(4,4) = 325;     % theta1_dot               
-Q(5,5) = 9;     % theta2_dot               
-Q(6,6) = 14;     % theta3_dot               
-Q(7,7) = 22200;     % tau1, base actuator
-Q(8,8) = 1;     % tau2, shoulder actuator
-Q(9,9) = 665;     % tau3, elbow actuator
+Q(1,1) = 1000000;   % theta1, base yaw         
+Q(2,2) = 27400;   % theta2, shoulder         
+Q(3,3) = 150000;   % theta3, elbow            
+Q(4,4) = 134000;     % theta1_dot               
+Q(5,5) = 21.5;     % theta2_dot               
+Q(6,6) = 59;     % theta3_dot               
+Q(7,7) = 4;     % tau1, base actuator
+Q(8,8) = 0.5;     % tau2, shoulder actuator
+Q(9,9) = 1;     % tau3, elbow actuator
 
 % Control weighting matrix 
 % (m x m) - square, # of controls
 R = eye(m);
-R(1,1) = 22300;   % tau1 command   
-R(2,2) = 1;   % tau2 command   
-R(3,3) = 9.5;   % tau3 command  
+R(1,1) = 3890;   % tau1 command   
+R(2,2) = 0.5;   % tau2 command   
+R(3,3) = 44.5;   % tau3 command  
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(p);
-Qi(1,1) = 1050;       % theta1 Error
-Qi(2,2) = 6;       % theta2 Error
-Qi(3,3) = 390;       % theta3 Error
+Qi(1,1) = 1200;       % theta1 Error
+Qi(2,2) = 6000;       % theta2 Error
+Qi(3,3) = 305000;       % theta3 Error
 
 stepSize = 0.001;
 t0_s = 0;

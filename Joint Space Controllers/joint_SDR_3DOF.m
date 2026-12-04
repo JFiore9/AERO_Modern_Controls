@@ -54,20 +54,20 @@ D_log = [zeros(9,3); eye(3); B_aug(7:9,:)];
 
 % Designer Selected
 Q = eye(9);
-Q(1,1) = 290;   % theta1, base yaw         
-Q(2,2) = 165;   % theta2, shoulder         
-Q(3,3) = 31600;   % theta3, elbow            
-Q(4,4) = 2;     % theta1_dot               
-Q(5,5) = 0.5;     % theta2_dot               
-Q(6,6) = 4;     % theta3_dot               
-Q(7,7) = 0.5;     % tau1, base actuator
-Q(8,8) = 1;     % tau2, shoulder actuator
-Q(9,9) = 11.5;     % tau3, elbow actuator
+Q(1,1) = 171000;   % theta1, base yaw         
+Q(2,2) = 93400;   % theta2, shoulder         
+Q(3,3) = 439000;   % theta3, elbow            
+Q(4,4) = 4560;     % theta1_dot               
+Q(5,5) = 2660;     % theta2_dot               
+Q(6,6) = 11200;     % theta3_dot               
+Q(7,7) = 93;     % tau1, base actuator
+Q(8,8) = 0.5;     % tau2, shoulder actuator
+Q(9,9) = 1460;     % tau3, elbow actuator
 
 R = eye(3);
-R(1,1) = 1.5;   % tau1 command   
-R(2,2) = 160;   % tau2 command   
-R(3,3) = 54;   % tau3 command   
+R(1,1) = 269;   % tau1 command   
+R(2,2) = 3;   % tau2 command   
+R(3,3) = 20;   % tau3 command   
 
 stepSize = 0.001;
 t0_s = 0;

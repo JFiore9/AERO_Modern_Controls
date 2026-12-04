@@ -99,20 +99,20 @@ y_m_rad = deg2rad(y_m);
 x_k     = [pi/180 * x_k(1:6); x_k(7:9)];
 
 Q = eye(9);
-Q(1,1) = 78; % theta1
-Q(2,2) = 31400; % theta2
-Q(3,3) = 790; % theta3
-Q(4,4) = 0.5; % theta1Dot
-Q(5,5) = 295; % theta2Dot
-Q(6,6) = 10.5; % theta3Dot
-Q(7,7) = 0.5; % tau1
-Q(8,8) = 1; % tau2
-Q(9,9) = 2; % tau3
+Q(1,1) = 26400; % theta1
+Q(2,2) = 30800; % theta2
+Q(3,3) = 8340; % theta3
+Q(4,4) = 5900; % theta1Dot
+Q(5,5) = 4270; % theta2Dot
+Q(6,6) = 0.5; % theta3Dot
+Q(7,7) = 118; % tau1
+Q(8,8) = 0.5; % tau2
+Q(9,9) = 0.5; % tau3
 
 R = eye(3);
-R(1,1) = 0.5; % tau1 command
-R(2,2) = 6.5; % tau2 command
-R(3,3) = 0.5; % tau3 command
+R(1,1) = 5640; % tau1 command
+R(2,2) = 12; % tau2 command
+R(3,3) = 74.5; % tau3 command
 
 stepSize = 0.001;
 t0_s = 0;

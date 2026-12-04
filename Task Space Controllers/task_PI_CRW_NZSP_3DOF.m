@@ -83,34 +83,35 @@ y_m_rad = y_m;
 x_k     = [pi/180 * x_k(1:6); x_k(7:9)];
 
 Q = eye(9);
-Q(1,1) = 245700; % theta1
-Q(2,2) = 315900; % theta2
-Q(3,3) = 33700; % theta3
-Q(4,4) = 17; % theta1Dot
-Q(5,5) = 2740; % theta2Dot
-Q(6,6) = 4; % theta3Dot
-Q(7,7) = 1140; % tau1
-Q(8,8) = 605; % tau2
-Q(9,9) = 415; % tau3
+Q(1,1) = 1100000; % theta1
+Q(2,2) = 22100; % theta2
+Q(3,3) = 33300; % theta3
+Q(4,4) = 93600; % theta1Dot
+Q(5,5) = 1.5; % theta2Dot
+Q(6,6) = 0.5; % theta3Dot
+Q(7,7) = 0.5; % tau1
+Q(8,8) = 1.5; % tau2
+Q(9,9) = 0.5; % tau3
 
 R = eye(3);
-R(1,1) = 11; % tau1 command
-R(2,2) = 250; % tau2 command
+R(1,1) = 6; % tau1 command
+R(2,2) = 2; % tau2 command
 R(3,3) = 0.5; % tau3 command
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(3);
-Qi(1,1) = 1140;       % theta1 Error
-Qi(2,2) = 1660;       % theta2 Error
-Qi(3,3) = 167500;       % theta3 Error
+Qi(1,1) = 0.5;       % theta1 Error
+Qi(2,2) = 0.5;       % theta2 Error
+Qi(3,3) = 2;       % theta3 Error
+Di = diag(1./[2e-3, deg2rad(1.8), 0.6e-3]); Qi = Di'*Qi*Di;   % scale integrator errors to settling-band units (rho 2 mm, theta1 1.8 deg, z 0.6 mm): Qi entries above are per band, not per m or rad
 
 % Control rate weighting matrix
 % (m x m) - square, # of controls
 S = eye(3);
-S(1,1) = 0.5;
-S(2,2) = 0.5;
-S(3,3) = 15;
+S(1,1) = 859;
+S(2,2) = 2.5;
+S(3,3) = 0.5;
 
 stepSize = 0.001;
 t0_s = 0;
@@ -129,12 +130,12 @@ tf_s = 8;
 % ==========================
 
     
-band = 5e-3;                             % [m] settling half-width
+band = 2e-3;                             % [m] settling half-width
 dp   = taskPos3DOF(y, qe, prm);          % Cartesian displacement [m]
 p    = pe' + dp;                         % hand position [m]
 rhoE = hypot(pe(1), pe(2));
 dcyl = [hypot(p(:,1), p(:,2)) - rhoE, deg2rad(y(:,1)), p(:,3) - pe(3)];   % [m, rad, m]
-bandCyl = [band; band/rhoE; band];       % yaw band = 5 mm of arc at the hand
+bandCyl = [band; 0.02*abs(y_m(2)); 0.02*abs(y_m(3))];   % rho: 2 mm (zero step); theta1, z: 2% of step
 scl  = [1e3, 180/pi, 1e3];
 unit = {'mm', 'deg', 'mm'};
 nm   = {'\Delta\rho', '\Delta\theta_1', '\Delta z'};

@@ -99,27 +99,27 @@ y_m_rad = deg2rad(y_m);
 x_k     = [pi/180 * x_k(1:6); x_k(7:9)];
 
 Q = eye(9);
-Q(1,1) = 111000; % theta1
-Q(2,2) = 32800; % theta2
-Q(3,3) = 36; % theta3
-Q(4,4) = 4.5; % theta1Dot
-Q(5,5) = 3.5; % theta2Dot
-Q(6,6) = 7580; % theta3Dot
-Q(7,7) = 0.5; % tau1
-Q(8,8) = 800; % tau2
-Q(9,9) = 24; % tau3
+Q(1,1) = 991000; % theta1
+Q(2,2) = 5130; % theta2
+Q(3,3) = 21900; % theta3
+Q(4,4) = 21800; % theta1Dot
+Q(5,5) = 73; % theta2Dot
+Q(6,6) = 1; % theta3Dot
+Q(7,7) = 110; % tau1
+Q(8,8) = 0.5; % tau2
+Q(9,9) = 1; % tau3
 
 R = eye(3);
-R(1,1) = 32; % tau1 command
-R(2,2) = 30; % tau2 command
-R(3,3) = 340; % tau3 command
+R(1,1) = 165000; % tau1 command
+R(2,2) = 4; % tau2 command
+R(3,3) = 8; % tau3 command
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(3);
-Qi(1,1) = 4400;       % theta1 Error
-Qi(2,2) = 316200;       % theta2 Error
-Qi(3,3) = 314800;       % theta3 Error
+Qi(1,1) = 4.5;       % theta1 Error
+Qi(2,2) = 2870;       % theta2 Error
+Qi(3,3) = 6860;       % theta3 Error
 
 stepSize = 0.001;
 t0_s = 0;

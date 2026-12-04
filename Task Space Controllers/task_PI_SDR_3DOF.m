@@ -65,29 +65,30 @@ H = [J, zeros(3,6)];                       % task-space output [m]
 % State weighting matrix 
 % (n x n) - square, # of states
 Q = eye(n);
-Q(1,1) = 1.5;   % theta1, base yaw         
-Q(2,2) = 1920;   % theta2, shoulder         
-Q(3,3) = 25800;   % theta3, elbow            
-Q(4,4) = 325;     % theta1_dot               
-Q(5,5) = 9;     % theta2_dot               
-Q(6,6) = 14;     % theta3_dot               
-Q(7,7) = 22200;     % tau1, base actuator
-Q(8,8) = 1;     % tau2, shoulder actuator
-Q(9,9) = 665;     % tau3, elbow actuator
+Q(1,1) = 993000;   % theta1, base yaw         
+Q(2,2) = 3450;   % theta2, shoulder         
+Q(3,3) = 108000;   % theta3, elbow            
+Q(4,4) = 0.5;     % theta1_dot               
+Q(5,5) = 0.5;     % theta2_dot               
+Q(6,6) = 470;     % theta3_dot               
+Q(7,7) = 3;     % tau1, base actuator
+Q(8,8) = 0.5;     % tau2, shoulder actuator
+Q(9,9) = 3;     % tau3, elbow actuator
 
 % Control weighting matrix 
 % (m x m) - square, # of controls
 R = eye(m);
-R(1,1) = 22300;   % tau1 command   
+R(1,1) = 1360;   % tau1 command   
 R(2,2) = 1;   % tau2 command   
-R(3,3) = 9.5;   % tau3 command  
+R(3,3) = 54.5;   % tau3 command  
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(p);
-Qi(1,1) = 1050;       % theta1 Error
-Qi(2,2) = 6;       % theta2 Error
-Qi(3,3) = 390;       % theta3 Error
+Qi(1,1) = 5;       % theta1 Error
+Qi(2,2) = 0.5;       % theta2 Error
+Qi(3,3) = 0.5;       % theta3 Error
+Di = diag(1./[2e-3, deg2rad(1.8), 0.6e-3]); Qi = Di'*Qi*Di;   % scale integrator errors to settling-band units (rho 2 mm, theta1 1.8 deg, z 0.6 mm): Qi entries above are per band, not per m or rad
 
 stepSize = 0.001;
 t0_s = 0;
@@ -105,7 +106,7 @@ y_m   = zeros(3,1);
 % ==========================
 
     
-band = 5e-3;                             % [m] settling half-width
+band = 2e-3;                             % [m] settling half-width
 dp   = taskPos3DOF(y, qe, prm);
 ax   = 'xyz';
 
