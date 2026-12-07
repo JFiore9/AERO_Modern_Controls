@@ -6,6 +6,9 @@ function outFile = saveFigSVG(fig, name, subDir)
 %   saveFigSVG(fig, name)   saves as results/<name>.svg
 %   saveFigSVG(fig, name, subDir)   saves as results/<subDir>/<name>.svg
 %
+%   A vector PDF with the same name is written next to the SVG, for the
+%   LaTeX report (pdflatex cannot include SVG).
+%
 %   The results folder is found relative to this file
 %   (<repo>/functions/plotting -> <repo>/results), so it works from any working directory.
 
@@ -35,5 +38,9 @@ function outFile = saveFigSVG(fig, name, subDir)
     catch
         print(fig, outFile, '-dsvg', '-painters');   % older releases
     end
-    fprintf('Figure saved: %s\n', outFile);
+    for ax = findall(fig, 'Type', 'axes').'          % no toolbar in the PDF
+        if ~isempty(ax.Toolbar), ax.Toolbar.Visible = 'off'; end
+    end
+    exportgraphics(fig, [outFile(1:end-4) '.pdf'], 'ContentType', 'vector');
+    fprintf('Figure saved: %s (+ .pdf)\n', outFile);
 end

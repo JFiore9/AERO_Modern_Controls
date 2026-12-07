@@ -101,27 +101,27 @@ y_m_rad = y_m;
 x_k     = [pi/180 * x_k(1:6); x_k(7:9)];
 
 Q = eye(9);
-Q(1,1) = 1460000; % theta1
-Q(2,2) = 693; % theta2
-Q(3,3) = 3; % theta3
-Q(4,4) = 117000; % theta1Dot
-Q(5,5) = 0.5; % theta2Dot
-Q(6,6) = 0.5; % theta3Dot
-Q(7,7) = 23; % tau1
+Q(1,1) = 991000; % theta1
+Q(2,2) = 5130; % theta2
+Q(3,3) = 21900; % theta3
+Q(4,4) = 21800; % theta1Dot
+Q(5,5) = 73; % theta2Dot
+Q(6,6) = 1; % theta3Dot
+Q(7,7) = 110; % tau1
 Q(8,8) = 0.5; % tau2
-Q(9,9) = 0.5; % tau3
+Q(9,9) = 1; % tau3
 
 R = eye(3);
-R(1,1) = 346000; % tau1 command
-R(2,2) = 48; % tau2 command
-R(3,3) = 11.5; % tau3 command
+R(1,1) = 165000; % tau1 command
+R(2,2) = 4; % tau2 command
+R(3,3) = 8; % tau3 command
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(3);
-Qi(1,1) = 0.5;       % theta1 Error
-Qi(2,2) = 0.5;       % theta2 Error
-Qi(3,3) = 1;       % theta3 Error
+Qi(1,1) = 0.0607;       % theta1 Error
+Qi(2,2) = 1.28e-05;       % theta2 Error
+Qi(3,3) = 0.00257;       % theta3 Error
 Di = diag(1./[2e-3, deg2rad(1.8), 0.6e-3]); Qi = Di'*Qi*Di;   % scale integrator errors to settling-band units (rho 2 mm, theta1 1.8 deg, z 0.6 mm): Qi entries above are per band, not per m or rad
 
 stepSize = 0.001;

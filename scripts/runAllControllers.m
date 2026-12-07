@@ -1,15 +1,22 @@
-function runAllControllers()
+function runAllControllers(tag)
 %RUNALLCONTROLLERS Run every controller in "Joint Space Controllers" and
 %"Task Space Controllers". Each one saves its own figure (results/joint_space
-%or results/task_space). A pass/fail log, including any closed-loop
+%or results/task_space). This includes the sinusoid-tracking versions
+%(joint_sinusoid_*.m, task_sinusoid_*.m, nominal and mismodeled), which match
+%the same joint_*.m / task_*.m patterns. A pass/fail log, including any closed-loop
 %instability flagged by printModes, goes to results/runAllControllers_log.txt.
+%
+%   runAllControllers              runs everything
+%   runAllControllers('sinusoid_') runs only joint_sinusoid_*.m and task_sinusoid_*.m
+%   (any TAG works: files matching joint_<TAG>*.m and task_<TAG>*.m)
 %
 %   Each script starts with "clear", so it is run inside its own helper
 %   function to keep this loop's variables alive.
 
+    if nargin < 1, tag = ''; end
     repo    = fileparts(fileparts(mfilename('fullpath')));      % scripts -> repo
-    folders = {'Joint Space Controllers', 'joint_*.m';
-               'Task Space Controllers',  'task_*.m'};
+    folders = {'Joint Space Controllers', ['joint_' tag '*.m'];
+               'Task Space Controllers',  ['task_'  tag '*.m']};
 
     logFile = fullfile(repo, 'results', 'runAllControllers_log.txt');
     fid = fopen(logFile, 'w');

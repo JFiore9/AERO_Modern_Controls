@@ -45,8 +45,7 @@
 \newcommand{\siii}{s_{23}}
 \newcommand{\ciii}{c_{23}}
 
-\title{\textbf{Problem Definition:}\\
-Dynamics and Linearized State-Space Model of a\\
+\title{Modeling and Discrete Linear-Quadratic Control of a\\
 Three-Degree-of-Freedom Articulated Manipulator}
 \author{Justin Fiore}
 \date{\today}
@@ -56,16 +55,36 @@ Three-Degree-of-Freedom Articulated Manipulator}
 
 \begin{abstract}
 \noindent
-This document develops the rigid-body dynamics of a three-degree-of-freedom
-articulated manipulator from first principles and reduces them to a linear
-time-invariant state-space model suitable for control design. The arm consists
-of a vertical base link rotating about the vertical axis and two pitching links
-rotating about a common horizontal axis. Equations of motion are obtained by
-Lagrange's method, collected into the standard manipulator form
+\textbf{Bottom line:} integral action lets a linear-quadratic controller hold a
+three-degree-of-freedom arm on target while it carries a \SI{2}{\kilogram}
+payload that is absent from its design model, with no knowledge of the
+payload's mass. This project builds the arm model, designs five discrete
+controllers in joint and task space, and tests them on the loaded arm and
+against frequency-domain robustness requirements.
+
+A representative, lab-testable problem is posed to support on-orbit servicing,
+assembly and manufacturing with six- and seven-degree-of-freedom manipulators:
+picking up an object of unknown mass. A three-degree-of-freedom arm with link
+and actuator parameters representative of a Franka Research~3 is derived from
+first principles with Lagrange's equations and a Rayleigh dissipation
+function, collected into the manipulator form
 $\Mmat(\qvec)\ddot{\qvec} + \Cmat(\qvec,\dot{\qvec})\dot{\qvec} + \Gvec(\qvec) = \tauvec$,
-and linearized about an equilibrium configuration. Modeling assumptions are
-stated explicitly, and the rationale for each major modeling decision is given
-so that the limitations of the resulting model are traceable.
+and linearized about the pick pose. With first-order actuator dynamics and a
+\SI{2}{\milli\second} sample period, the discrete model is open-loop unstable,
+controllable and observable. A sampled-data regulator (SDR), a nonzero
+set-point tracker (NZSP), their proportional-integral variants and a
+proportional-integral tracker with control-rate weighting are designed in both
+joint and task space to common settling-time, overshoot and actuator torque and
+torque-rate requirements. Run with unchanged gains on the arm carrying the
+payload, the designs without integral action keep a steady-state error, while
+the integral designs remove it. The joint-space regulators are further tuned to
+frequency-domain requirements on the singular values of the loop gain: the
+PI-SDR meets every time- and frequency-domain requirement, and the SDR meets all
+but the integral-action slope at the cost of 2--3\% overshoot. Control in task
+space matches joint space for the designs without integrators and differs mainly
+in the transient for the integral designs. Gain scheduling across operating
+points and thermal states for on-orbit operations are identified as the next
+steps toward higher-fidelity systems.
 \end{abstract}
 
 \tableofcontents
@@ -189,8 +208,9 @@ arm and is the mechanism behind stick-slip limit cycling under integral
 control. Stribeck and load-dependent friction effects are likewise omitted.
 
 No identified friction value exists for this idealized arm. The coefficients
-$d_i$ are therefore assumed, and open-loop results are reported over a range of
-$d$, since $\Dv$ sets all damping in the linearized model. For a physical
+$d_i$ are therefore assumed ($d_i = \SI{0.5}{\newton\meter\second\per\radian}$),
+and since $\Dv$ sets all damping in the linearized model, the open-loop damping
+results depend directly on this choice. For a physical
 system these coefficients would be obtained by constant-velocity identification
 rather than from manufacturer datasheets, which report only lumped no-load
 values at rated conditions.
@@ -877,7 +897,7 @@ linearization.
 
 \item Linearization is the only lossy step in the development. The model is
 local to $\qvec_e$, with a validity radius that must be established
-separately.
+separately (Section~\ref{sec:posechoice}).
 \end{itemize}
 
 \subsection{Output Equation}
@@ -887,11 +907,14 @@ For full-state measurement,
 \bm{C}_y = \bm{I}_6, \qquad \bm{D}_y = \bm{0}_{6\times3}.
 \end{equation}
 For task-space position output, the linearized forward kinematics
-$\delta\bm{p} = \bm{J}(\qvec_e)\,\delta\qvec$ give
+$\delta\bm{y} = \bm{J}_{cyl}(\qvec_e)\,\delta\qvec$ give
 \begin{equation}
-\bm{C}_y = \begin{bmatrix}\bm{J}(\qvec_e) & \bm{0}_3\end{bmatrix},
-\qquad \bm{D}_y = \bm{0}_{3\times3}.
+\bm{C}_y = \begin{bmatrix}\bm{J}_{cyl}(\qvec_e) & \bm{0}_3\end{bmatrix},
+\qquad \bm{D}_y = \bm{0}_{3\times3},
 \end{equation}
+where $\bm{J}_{cyl}$ is the Jacobian of the cylindrical hand coordinates
+$(\rho_E,\ \theta_1,\ h_E)$ used by the task-space controllers
+(Section~\ref{sec:posechoice}).
 
 \paragraph{Notation.} The symbol $\bm{C}$ is used in the robotics literature
 for the Coriolis matrix and in the control literature for the output matrix;
@@ -901,15 +924,78 @@ ambiguity.
 
 Full-state measurement is an idealization. A physical manipulator provides
 joint position measurements only, with velocity obtained by differentiation or
-state estimation; the observability results obtained under $\bm{C}_y = \bm{I}_6$
-are correspondingly optimistic.
+state estimation. Observability is therefore verified for joint-angle
+measurement alone (Section~\ref{sec:obsv}).
+
+%=======================================================================
+\section{Selection of the Linearization Pose}
+\label{sec:posechoice}
+%=======================================================================
+
+The arm is intended for a pick-and-place operation in which an object of
+unknown inertia is picked up from the table on which the arm is mounted. The
+model is linearized at the pick pose, where accuracy matters most and where the
+unknown payload is acquired: the end effector at a reach of
+$\rho_E = \SI{0.45}{\meter}$ and a height of $h_E = \SI{0.10}{\meter}$ above the
+base plane, elbow up, with $\theta_1 = 0$ (the model is independent of
+$\theta_1$). Inverse kinematics gives
+\begin{equation}
+\qvec_e = \begin{bmatrix} 0 & 0.1228 & -1.2365 \end{bmatrix}^T \si{\radian}
+= \begin{bmatrix} 0^\circ & 7.04^\circ & -70.84^\circ \end{bmatrix}^T .
+\end{equation}
+
+The task-space Jacobian follows from the forward kinematics
+$\bm{p}_E = [\rho_E\cos\theta_1,\ \rho_E\sin\theta_1,\ h_E]^T$, with
+$\rho_E = \ell_2 c_2 + \ell_3 c_{23}$ and
+$h_E = \ell_1 + \ell_2 s_2 + \ell_3 s_{23}$, and its determinant is
+\begin{equation}
+\det \bm{J}(\qvec) = -\,\rho_E\,\ell_2\,\ell_3\,\sin\theta_3 .
+\label{eq:detJ}
+\end{equation}
+It vanishes at the elbow singularity ($\sin\theta_3 = 0$) and the shoulder
+singularity ($\rho_E = 0$), neither of which is near the pick pose.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+Quantity & Value & Units \\
+\midrule
+$\det \bm{J}(\qvec_e)$ & 0.0408 & \si{\meter\cubed\per\radian\cubed} \\
+$\sigma_{\min}(\bm{J}(\qvec_e))$ & 0.1604 & \si{\meter\per\radian} \\
+$\|\uvec_e\|$, unloaded / loaded (\SI{2}{\kilo\gram}) & 12.27 / 21.39 & \si{\newton\meter} \\
+Unstable open-loop pole (doubling time) & $+1.0692$ (\SI{648}{\milli\second}) & \si{\per\second} \\
+\bottomrule
+\end{tabular}
+\caption{Properties of the pick pose.}
+\label{tab:poses}
+\end{table}
+
+\paragraph{Commanded set point.} The nonzero set point turns the object a quarter
+turn about the base, from $x = \SI{0.45}{\meter}$ to $y = \SI{0.45}{\meter}$, and lifts
+it straight up by \SI{30}{\milli\meter}:
+$\delta\qvec^* = [90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T$. The yaw command adds
+no configuration-dependent model error, since $\bm{A}$ and $\bm{B}$ do not
+depend on $\theta_1$. Because a large yaw is not representable through the
+linearized Cartesian kinematics, the task-space controllers use cylindrical
+coordinates $(\rho_E,\ \theta_1,\ h_E)$, for which yaw is exactly linear, and
+command $\delta\bm{y}^* = [0,\ \pi/2,\ \SI{0.030}{\meter}]^T$; both
+controllers reach the same joint configuration.
+
+\paragraph{Range of validity.} The linear model is local. By the relative
+error in $\Mmat$ and in the linearized gravity vector, it stays within 10\%
+for joint excursions up to \SI{0.131}{\radian} (\ang{7.5}) about $\qvec_e$;
+the pitch part of the set point above (\ang{6.7}, 89\% of the radius) and of
+the regulator initial offset $[5^\circ,\ 5^\circ,\ 2^\circ]^T$ (\ang{5.4}, 72\%)
+are within this radius; yaw excursions add no model error. A nonlinear
+assessment of larger excursions is outside the scope of this work.
 
 \subsection{Numerical Model at the Pick Pose}
 \label{sec:numerical}
 
-Evaluating Eq.~\eqref{eq:AB} at the pick pose of Section~\ref{sec:posechoice},
+Evaluating Eq.~\eqref{eq:AB} at the pick pose,
 $\qvec_e = [0,\ 0.1228,\ -1.2365]^T$~\si{\radian}, with the parameters of
-Section~12 gives the following. The constituent matrices are
+Section~\ref{sec:params} gives the following. The constituent matrices are
 
 \begin{equation}
 \Mmat(\qvec_e) =
@@ -978,74 +1064,15 @@ coupling between shoulder and elbow, carried by $M_{23} = Q + S\cos\theta_3$.
 \lambda(\bm{A}) = \{\,-9.5057,\ \ -2.7156\pm3.5033j,\ \ -1.2227,\ \ +0.0000,\ \ +1.0692\,\}\ \si{\per\second}.
 \end{equation}
 One real pole lies in the right half plane, one lies at the origin
-(the cyclic yaw coordinate), and one lightly damped complex pair is present.
-The plant is therefore open-loop unstable and requires feedback for
-stabilization, not merely for performance.
+(the cyclic yaw coordinate), and one well-damped oscillatory pair
+($\zeta = 0.61$) is present. The plant is therefore open-loop unstable and
+requires feedback for stabilization, not merely for performance. The full
+open-loop characterization, including the actuator modes, is given in
+Section~\ref{sec:openloop}.
+
 
 %=======================================================================
-\section{Selection of the Linearization Pose}
-\label{sec:posechoice}
-%=======================================================================
-
-The arm is intended for a pick-and-place operation in which an object of
-unknown inertia is picked up from the table on which the arm is mounted. The
-model is linearized at the pick pose, where accuracy matters most and where the
-unknown payload is acquired: the end effector at a reach of
-$\rho_E = \SI{0.45}{\meter}$ and a height of $h_E = \SI{0.10}{\meter}$ above the
-base plane, elbow up, with $\theta_1 = 0$ (the model is independent of
-$\theta_1$). Inverse kinematics gives
-\begin{equation}
-\qvec_e = \begin{bmatrix} 0 & 0.1228 & -1.2365 \end{bmatrix}^T \si{\radian}
-= \begin{bmatrix} 0^\circ & 7.04^\circ & -70.84^\circ \end{bmatrix}^T .
-\end{equation}
-
-The task-space Jacobian follows from the forward kinematics
-$\bm{p}_E = [\rho_E\cos\theta_1,\ \rho_E\sin\theta_1,\ h_E]^T$, with
-$\rho_E = \ell_2 c_2 + \ell_3 c_{23}$ and
-$h_E = \ell_1 + \ell_2 s_2 + \ell_3 s_{23}$, and its determinant is
-\begin{equation}
-\det \bm{J}(\qvec) = -\,\rho_E\,\ell_2\,\ell_3\,\sin\theta_3 .
-\label{eq:detJ}
-\end{equation}
-It vanishes at the elbow singularity ($\sin\theta_3 = 0$) and the shoulder
-singularity ($\rho_E = 0$), neither of which is near the pick pose.
-
-\begin{table}[H]
-\centering
-\begin{tabular}{lcc}
-\toprule
-Quantity & Value & Units \\
-\midrule
-$\det \bm{J}(\qvec_e)$ & 0.0408 & \si{\meter\cubed\per\radian\cubed} \\
-$\sigma_{\min}(\bm{J}(\qvec_e))$ & 0.1604 & \si{\meter\per\radian} \\
-$\|\uvec_e\|$, unloaded / loaded (\SI{2}{\kilo\gram}) & 12.27 / 21.39 & \si{\newton\meter} \\
-Unstable open-loop pole (doubling time) & $+1.0692$ (\SI{648}{\milli\second}) & \si{\per\second} \\
-\bottomrule
-\end{tabular}
-\caption{Properties of the pick pose.}
-\label{tab:poses}
-\end{table}
-
-\paragraph{Commanded set point.} The nonzero set point turns the object a quarter
-turn about the base, from $x = \SI{0.45}{\meter}$ to $y = \SI{0.45}{\meter}$, and lifts
-it straight up by \SI{30}{\milli\meter}:
-$\delta\qvec^* = [90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T$. The yaw command adds
-no configuration-dependent model error, since $\bm{A}$ and $\bm{B}$ do not
-depend on $\theta_1$. Because a large yaw is not representable through the
-linearized Cartesian kinematics, the task-space controllers use cylindrical
-coordinates $(\rho_E,\ \theta_1,\ h_E)$, for which yaw is exactly linear, and
-command $\delta\bm{y}^* = [0,\ \pi/2,\ \SI{0.030}{\meter}]^T$; both
-controllers reach the same joint configuration.
-
-\paragraph{Range of validity.} The linear model is local. By the relative
-error in $\Mmat$ and in the linearized gravity vector, it stays within 10\%
-for joint excursions up to \SI{0.131}{\radian} (\ang{7.5}) about $\qvec_e$;
-the pitch part of the set point above (\ang{6.7}) and the regulator initial
-offset $[5^\circ,\ 5^\circ,\ 2^\circ]^T$ (\ang{7.3}) are within this radius. A
-nonlinear assessment of larger excursions is outside the scope of this work.
-
-%=======================================================================
-\section{Validation Plan}
+\section{Model Validation}
 \label{sec:validation}
 %=======================================================================
 
@@ -1078,7 +1105,7 @@ $m_p = \ell_p = I_{p1} = I_{p2} = I_{p3} = 0$.
 
 All five checks pass. Testing was carried out at six configurations: the
 all-zero pose, one deliberately folded and elevated pose, and four sampled
-uniformly at random from the joint limits.
+uniformly at random across the workspace.
 
 \begin{table}[H]
 \centering
@@ -1121,12 +1148,15 @@ modes occurred during development and were isolated by this means.
 
 %=======================================================================
 \section{Physical Parameters}
+\label{sec:params}
 %=======================================================================
 
 Link lengths, radii and masses are selected to be representative of a
 collaborative manipulator in the \SI{3}{\kilo\gram} payload class, using the
 Franka Research~3 as a scale reference. They are not taken from any specific
-robot. The resulting maximum reach is approximately \SI{0.95}{\meter}.
+robot. The horizontal reach from the base axis is at most
+$\ell_2 + \ell_3 = \SI{0.62}{\meter}$, and the total link length is
+\SI{0.95}{\meter}.
 
 \begin{table}[H]
 \centering
@@ -1167,12 +1197,14 @@ $N_3$ & $\tfrac12 g\,m_3\ell_3$ & 2.9430 & \si{\newton\meter} \\
 \bottomrule
 \end{tabular}
 \caption{Derived constants, unloaded configuration.}
+\label{tab:constants}
 \end{table}
 
 \paragraph{Note on the elbow inertia.} $Q = \SI{0.0608}{\kilo\gram\meter\squared}$
 is a factor of five below $P = \SI{0.309}{\kilo\gram\meter\squared}$. The elbow
-is substantially the lighter joint and will therefore set the fastest
-closed-loop mode, which bears on the selection of the sample period.
+is substantially the lighter joint and therefore sets the fastest open-loop
+arm mode ($\lambda = \SI{-9.51}{\per\second}$, $\tau = \SI{105}{\milli\second}$),
+which bears on the selection of the sample period.
 
 \paragraph{Payload.} Model-mismatch studies use $m_p = \SI{2}{\kilo\gram}$
 located at the tip ($\ell_p = \ell_3$), modeled as a \SI{0.1}{\meter} cube with
@@ -1189,6 +1221,7 @@ error that the integral control variants are intended to reject.
 Following Assumption~A4, each joint torque follows its command through a
 first-order lag,
 \begin{equation}
+G_A(s)=\frac{\frac{1}{\tau_{act}}}{s+\frac{1}{\tau_{act}}}, \qquad
 \dot{\tau}_j = \frac{\tau_{c,j} - \tau_j}{\tau_{act}},
 \qquad \tau_{act} = \SI{5}{\milli\second},
 \label{eq:actuator}
@@ -1203,7 +1236,7 @@ inputs:
 \bm{B}_a = \begin{bmatrix} \bm{0}_{6\times3} \\ \tfrac{1}{\tau_{act}}\bm{I}_3 \end{bmatrix}.
 \end{equation}
 
-\paragraph{Why \SI{5}{\milli\second}.} As stated in Assumption~A4, the lag
+\paragraph{Selection of the Time Constant.} As stated in Assumption~A4, the lag
 represents the drive's closed-loop torque response
 together with command filtering and communication latency. The Franka
 Research~3 is used as the reference: its control interface closes the loop at
@@ -1215,7 +1248,7 @@ is sent.\footnote{Panda system identification of torque-controller delays,
 $\tau_{act} = \SI{5}{\milli\second}$ is 2.5 times slower than that latency, and
 is therefore conservative: a slower actuator adds more phase lag.
 
-\paragraph{Limits.} Torque limits remain the chosen values
+\paragraph{Torque Limits.} The torque limits are chosen as
 $[10,\ 30,\ 15]$~\si{\newton\meter}. The torque-rate limit is the Franka
 Research~3 value of \SI{1000}{\newton\meter\per\second} on every
 joint.\footnote{Franka Robotics, \emph{Robot and interface specifications},
@@ -1247,12 +1280,18 @@ Criterion & Requirement & Limit \\
 Resolve fastest arm mode ($\tau_{\min} = \SI{105.2}{\milli\second}$) & $T \le \tau_{\min}/10$ & \SI{10.5}{\milli\second} \\
 Track the unstable mode (doubling time \SI{648}{\milli\second}) & $T \le t_{2}/20$ & \SI{32.4}{\milli\second} \\
 Nyquist, fastest arm mode & $T < \pi/|\lambda|_{\max}$ & \SI{330}{\milli\second} \\
+Closed-loop bandwidth ($\omega_B \le 1/\tau_{act} = \SI{200}{\radian\per\second}$) & $\omega_s = 2\pi/T \ge 10\,\omega_B$ & \SI{3.1}{\milli\second} \\
 \bottomrule
 \end{tabular}
-\caption{Sample-period criteria at the pick pose. The binding limit is \SI{10.5}{\milli\second}.}
+\caption{Sample-period criteria at the pick pose. The first three use the arm's
+open-loop modes; the last is the rule of sampling at 8 to 10 times the
+closed-loop bandwidth, with the bandwidth bounded by the actuator. The binding
+limit is \SI{3.1}{\milli\second}.}
 \end{table}
 
-The actuator pole is not treated as a mode to resolve. It maps to
+At $T = \SI{2}{\milli\second}$, $\omega_s = \SI{3142}{\radian\per\second}$ is
+15.7 times the actuator bandwidth, satisfying the bandwidth rule. The actuator
+pole itself is not resolved in the ten-samples-per-time-constant sense. It maps to
 $z = e^{-T/\tau_{act}} = 0.670$, a real pole well inside the unit circle and far
 below the Nyquist frequency ($1/\tau_{act} = \SI{200}{\radian\per\second}$
 against $\pi/T = \SI{1571}{\radian\per\second}$); it cannot alias, and the
@@ -1426,7 +1465,7 @@ stability requires $|z_i| < 1$.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{openLoopPoles_pickPose.pdf}
+\includegraphics[width=\textwidth]{results/openLoop/openLoopPoles_pickPose.png}
 \caption{Open-loop discrete poles at the pick pose, $T = \SI{2}{\milli\second}$,
 $\tau_{act} = \SI{5}{\milli\second}$. The three actuator poles coincide at
 $z = 0.670$; the arm's six poles cluster near $z = 1$ (right).}
@@ -1439,45 +1478,40 @@ $z = 0.670$; the arm's six poles cluster near $z = 1$ (right).}
 \setlength{\tabcolsep}{2.5pt}
 \begin{tabular}{lcccccc}
 \toprule
-Mode & $z$ & $\lambda$ [\si{\per\second}] & $\omega_n$ [\si{\radian\per\second}] & $\zeta$ & $\tau$ [\si{\milli\second}] & Stability \\
+Mode & $z$ & $\lambda$ [\si{\per\second}] & $\omega_n$ [\si{\radian\per\second}] & $\zeta$ & $\tau$ [\si{\second}] & Stability \\
 \midrule
-Pitch, shoulder--elbow opposed & 1.002141 & +1.0692 & 1.0692 & -1 & -935.3 & unstable \\
+Pitch, shoulder--elbow opposed & 1.002141 & +1.0692 & 1.0692 & -1 & -0.9353 & unstable \\
 Yaw angle (free integrator) & 1.000000 & +0.0000 & 0.0000 & --- & $\infty$ & marginal \\
-Yaw rate & 0.997558 & -1.2227 & 1.2227 & +1 & 817.9 & stable \\
-Pitch oscillation, elbow-dominant & 0.994559 $\pm$ 0.006969$j$ & -2.7156 $\pm$ 3.5033$j$ & 4.4325 & 0.613 & 368.2 & stable \\
-Pitch, elbow fast & 0.981168 & -9.5057 & 9.5057 & +1 & 105.2 & stable \\
-Actuator 1 & 0.670320 & -200.0000 & 200.0000 & +1 & 5.0 & stable \\
-Actuator 2 & 0.670320 & -200.0000 & 200.0000 & +1 & 5.0 & stable \\
-Actuator 3 & 0.670320 & -200.0000 & 200.0000 & +1 & 5.0 & stable \\
+Yaw rate & 0.997558 & -1.2227 & 1.2227 & +1 & 0.8179 & stable \\
+Pitch oscillation, elbow-dominant & 0.994559 $\pm$ 0.006969$j$ & -2.7156 $\pm$ 3.5033$j$ & 4.4325 & 0.613 & 0.3682 & stable \\
+Pitch, elbow fast & 0.981168 & -9.5057 & 9.5057 & +1 & 0.1052 & stable \\
+Actuator 1 & 0.670320 & -200.0000 & 200.0000 & +1 & 0.005 & stable \\
+Actuator 2 & 0.670320 & -200.0000 & 200.0000 & +1 & 0.005 & stable \\
+Actuator 3 & 0.670320 & -200.0000 & 200.0000 & +1 & 0.005 & stable \\
 \bottomrule
 \end{tabular}
 \caption{Open-loop characteristics at the pick pose, slowest first. The
 complex pair is one oscillatory mode; all other poles are real, with
 $\zeta = +1$ for a stable real pole, $-1$ for an unstable one, and undefined
 for the integrator. The negative $\tau$ of the unstable mode is the e-folding
-time of its growth (doubling time \SI{648}{\milli\second}).}
+time of its growth (doubling time \SI{0.648}{\second}).}
 \label{tab:olchar}
 \end{table}
 
-The eigenvectors, in the same order and each scaled so its largest entry is
-one, identify the states that participate in each mode; the complex pair is
-shown by the real and imaginary parts of one eigenvector:
-{\small
-\begin{equation}
-\bm{V} = \begin{bmatrix}
-0 & 1.000 & -0.818 & 0 & 0 & 0 & 0 & 0 & 0 \\
-0.935 & 0 & 0 & -0.049 & 0.078 & 0.032 & 0 & 0 & 0 \\
--0.792 & 0 & 0 & -0.138 & -0.178 & -0.105 & 0 & 0 & 0.001 \\
-0 & 0 & 1.000 & 0 & 0 & 0 & -0.012 & 0 & 0 \\
-1.000 & 0 & 0 & -0.141 & -0.385 & -0.308 & 0 & -0.018 & 0.028 \\
--0.846 & 0 & 0 & 1.000 & 0 & 1.000 & 0 & 0.028 & -0.130 \\
-0 & 0 & 0 & 0 & 0 & 0 & 1.000 & 0 & 0 \\
-0 & 0 & 0 & 0 & 0 & 0 & 0 & 1.000 & 0 \\
-0 & 0 & 0 & 0 & 0 & 0 & 0 & 0 & 1.000
-\end{bmatrix}
-\end{equation}
-}
-with rows ordered $[\theta_1,\ \theta_2,\ \theta_3,\ \dot\theta_1,\ \dot\theta_2,\ \dot\theta_3,\ \tau_1,\ \tau_2,\ \tau_3]$.
+The eigenvectors of the six arm modes, in the same order and each scaled so
+its largest entry is 1, identify the states that participate in each mode
+(Table~\ref{tab:oleigvec}). Each actuator mode is a unit vector on its own
+torque state, since the arm does not feed back into the actuators.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/openLoop/openLoopEigenvectors_pickPose}
+\caption{Open-loop eigenvectors of the arm modes at the pick pose, columns
+headed by the continuous eigenvalue $\lambda$ [\si{\per\second}]. The complex
+pair is shown by its $+j$ member.}
+\label{tab:oleigvec}
+\end{table}
 
 \paragraph{Summary.} The open-loop plant is unstable: the pitch mode in which
 the shoulder and elbow move in opposition lies outside the unit circle at
@@ -1487,6 +1521,1777 @@ the remaining pitch and yaw-rate modes and the three actuator modes are stable.
 Since the system is both controllable and observable
 (Sections~\ref{sec:ctrb}--\ref{sec:obsv}), all nine modes can be placed by
 feedback, and the unstable and marginal modes must be.
+
+%=======================================================================
+\section{Design Requirements}
+\label{sec:requirements}
+%=======================================================================
+
+Every controller is tuned on the correctly modeled (unloaded) plant to the
+same set of time-domain requirements, listed in Table~\ref{tab:reqs}. The same
+gains are then run, without retuning, on the plant carrying the unmodeled
+\SI{2}{\kilogram} payload; those results are reported but are not
+requirements.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{0.27\textwidth}p{0.63\textwidth}}
+\toprule
+Requirement & Value \\
+\midrule
+Settling time & $T_S \le \SI{4}{\second}$ in a 2\% band on each controlled
+output. In task space, the radial coordinate $\rho_E$ has no commanded step and
+uses a fixed \SI{2}{\milli\meter} band instead. \\
+Overshoot, no integral action & 0\% (SDR, NZSP). \\
+Overshoot, integral action & $\le 10\%$ (PI-SDR, PI-NZSP, PI-CRW-NZSP). \\
+Torque & $|\tau_i| \le [10,\ 30,\ 15]$~\si{\newton\meter}, absolute torque
+(holding torque plus perturbation). \\
+Torque rate & $|\dot\tau_i| \le \SI{1000}{\newton\meter\per\second}$ on every joint. \\
+Command (NZSP designs) & $\delta\qvec^* = [90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T$,
+equivalently $\delta\bm{y}^* = [0,\ \pi/2,\ \SI{0.030}{\meter}]^T$ in cylindrical
+hand coordinates. \\
+Initial offset (SDR designs) & $\delta\qvec_0 = [5^\circ,\ 5^\circ,\ 2^\circ]^T$,
+no command. \\
+\bottomrule
+\end{tabular}
+\caption{Time-domain design requirements on the correctly modeled plant.}
+\label{tab:reqs}
+\end{table}
+
+\paragraph{Rationale.} Overshoot is excluded for the designs without integral
+action, since a hand that overshoots its target in a pick-and-place task can
+strike the object or the table. Designs with integral action cannot meet a
+zero-overshoot requirement while their integrators do useful work: the
+integrated error must return to zero, so the output must cross the target. A
+10\% allowance lets the integrators remove the steady-state error caused by an
+unmodeled payload. The torque limits leave margin above the loaded holding
+torque of \SI{21.0}{\newton\meter} at the shoulder (Table~\ref{tab:poses}), and
+the torque-rate limit is that of the Franka Research~3
+(Section~\ref{sec:actuator}). The actuator limits are flagged in simulation,
+not enforced.
+
+\paragraph{Equivalent requirements in task space.} The task-space outputs are a
+linear map of the joint angles, $\delta\bm{y} = \bm{J}_{cyl}\,\delta\qvec$.
+A joint response that overshoots its command proportionally,
+$\delta\qvec = 1.1\,\delta\qvec^*$, maps to
+$\delta\bm{y} = 1.1\,\delta\bm{y}^*$, so the 10\% joint-space allowance is the
+same 10\% on the task outputs with a commanded step ($\theta_1$ and $h_E$). For
+the regulator, overshoot is measured on each Cartesian axis of the hand
+relative to its initial offset.
+
+\paragraph{Secondary objective.} Among designs that meet every requirement,
+smaller steady-state error on the loaded plant is preferred.
+
+\paragraph{Frequency-domain requirements.} The robustness of the
+feedback loops is specified on the singular values of the loop gain
+$\bm{L}$ broken at the plant input (Section~\ref{sec:robust}), with the bounds
+of Table~\ref{tab:freqreqs}. They apply to the joint-space regulators, the SDR
+and PI-SDR, which were tuned to meet them. The NZSP designs keep the weights
+tuned to the time-domain requirements alone; their loops are evaluated against
+the same bounds for comparison only.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{0.27\textwidth}p{0.63\textwidth}}
+\toprule
+Requirement & Bound on $\bm{L}(e^{j\omega T})$ \\
+\midrule
+Disturbance attenuation & Errors in the motion band attenuated by a factor of
+0.1: $\underline\sigma(\bm{L}) \ge \SI{20}{\decibel}$ for
+$\omega \le \omega_d = \SI{0.5}{\radian\per\second}$. \\
+Zero steady-state error & Low-frequency slope of $\underline\sigma(\bm{L})$ of at
+least \SI{-20}{\decibel} per decade as $\omega \to 0$ (integral action). \\
+Crossover & $\omega_c(\underline\sigma) \ge \SI{1.5}{\radian\per\second}$ and
+$\omega_c(\bar\sigma) \le \SI{50}{\radian\per\second}$, with $\omega_c$ the
+frequency at which the singular value equals one. \\
+Unmodeled dynamics & Model accurate to within 10\% of the actual plant up to
+\SI{15}{\radian\per\second}; the uncertainty grows at \SI{20}{\decibel} per
+decade beyond, reaching 100\% near \SI{150}{\radian\per\second}, and is bounded
+at 350\% above about \SI{520}{\radian\per\second}:
+$m(\omega) = \min\left(|(j\omega + 15)/150|,\ 3.5\right)$. Robust stability
+requires $\bar\sigma(\bm{T}) < 1/m(\omega)$, checked on the plot as
+$\bar\sigma(\bm{L}) < \min(1,\ 1/m(\omega))$ for
+$\omega \ge \SI{50}{\radian\per\second}$. \\
+Guaranteed margins & $\alpha = \min_\omega \underline\sigma(\bm{I}+\bm{L}) \ge 0.5$,
+that is, gain margins of \SI{-3.5}{\decibel} and \SI{+6.0}{\decibel} and phase margins of
+$\pm\ang{29}$ in all three channels at once. \\
+\bottomrule
+\end{tabular}
+\caption{Frequency-domain requirements on the joint-space SDR and PI-SDR loop
+gain at the plant input.}
+\label{tab:freqreqs}
+\end{table}
+
+\paragraph{Rationale.} The bounds translate the time-domain requirements and
+the known model errors into the frequency domain.
+\begin{itemize}
+\item \emph{Motion band.} The settling time $T_S \approx 4/(\zeta\omega_n) \le
+\SI{4}{\second}$ requires $\zeta\omega_n \gtrsim \SI{1}{\radian\per\second}$.
+Commands, payload changes and gravity-model errors in a pick-and-place task are
+steps or slow drifts, with their energy below about
+\SI{0.5}{\radian\per\second}, a factor of three below the slowest admissible
+crossover.
+\item \emph{Attenuation.} Where $\bm{L}$ is large,
+$\bar\sigma(\bm{S}) \approx 1/\underline\sigma(\bm{L})$, so
+\SI{20}{\decibel} reduces disturbance and parameter errors tenfold in every
+direction.
+\item \emph{Slope.} A \SI{-20}{\decibel} per decade slope is a free integrator,
+which gives $\bm{S}(1) = \bm{0}$ and zero steady-state error to a constant
+disturbance such as an unmodeled payload. It is the frequency-domain form of
+integral action and can be met only by the PI-SDR.
+\item \emph{Crossover.} The lower bound follows from the settling time with
+$\zeta \approx 0.7$, applied to $\underline\sigma$ so that the slowest joint
+combination is fast enough. The upper bound keeps the fastest combination a
+factor of four below the \SI{200}{\radian\per\second} actuator corner and a
+factor of three below the frequency at which the model error reaches 100\%.
+\item \emph{Unmodeled dynamics.} The 10\% floor covers mass, inertia and
+gravity errors of the linearized model. The actuator time constant is taken to lie
+between the \SI{2}{\milli\second} measured on the Franka Research~3 and a slower
+\SI{10}{\milli\second} (Section~\ref{sec:actuator}); a \SI{2}{\milli\second} actuator against the
+\SI{5}{\milli\second} model gives a relative error of up to
+$(5-2)/2 = 1.5$ at high frequency, and the one-sample computational delay up to
+one more, so $|1 + 1.5| + 1 = 3.5$ bounds the error above the actuator
+bandwidth.
+\end{itemize}
+
+%=======================================================================
+\section{Joint-Space Closed-Loop Control}
+\label{sec:closedloop}
+%=======================================================================
+
+This section designs five discrete linear-quadratic controllers on the
+nine-state model with actuator lag (Section~\ref{sec:actuator}), sampled at
+$T = \SI{2}{\milli\second}$ (Section~\ref{sec:sample}), to the requirements of
+Section~\ref{sec:requirements}. The controlled outputs are the three joint
+angles, $\bm{H} = [\bm{I}_3\ \ \bm{0}_{3\times6}]$. Section~\ref{sec:synthesis}
+describes how the compensators are built; the subsections that follow report
+each design on the correctly modeled plant.
+Section~\ref{sec:cl_joint_sine} commands the nonzero-set-point designs with a
+sinusoid, Section~\ref{sec:cl_joint_mis} runs every design on the plant
+carrying the unmodeled payload, and Section~\ref{sec:cl_joint_cmp} compares
+the designs.
+
+%-----------------------------------------------------------------------
+\subsection{Compensator Synthesis}
+\label{sec:synthesis}
+
+Compensator synthesis is the step from the plant model and the requirements to a
+control law. Here it has three parts for every design.
+
+\paragraph{Structure.} The five compensators add structure in stages. The SDR is
+pure state feedback, $\bm{u}_k = -\bm{K}\bm{x}_k$, regulating to the pick pose.
+The NZSP adds a feedforward trim $[\bm{x}^*;\ \bm{u}^*] =
+[\bm{\Pi}_{12};\ \bm{\Pi}_{22}]\,\delta\bm{y}^*$ from the quad-partition matrix,
+so that the closed loop settles at a commanded set point. The PI designs augment
+the state with the integrated angle errors $\bm{\xi}$, which removes steady-state
+error from constant disturbances such as unmodeled payload gravity. The
+PI-CRW-NZSP also makes the torque command a state and its rate the input, so that
+the command rate can be penalized directly. Each added state gives the compensator
+dynamics of its own, which is what distinguishes it from a static gain.
+
+\paragraph{Gains.} Each design minimizes a continuous quadratic cost in the
+state and control,
+\begin{equation}
+J = \int_0^\infty \left(\bm{x}^T\bm{Q}\,\bm{x} + \bm{u}^T\bm{R}\,\bm{u}\right)dt ,
+\end{equation}
+with the state augmented as described above (for the PI-CRW-NZSP, $\bm{R}$
+weights the command state and $\bm{S}$ its rate). The cost is converted to its
+sampled-data equivalent under a zero-order hold at $T = \SI{2}{\milli\second}$,
+and the gain $\bm{K}$ is the solution of the resulting discrete algebraic
+Riccati equation (\texttt{lqrdjv}). Because the cost is built on the nine-state
+model with actuator lag, the gains account for the \SI{5}{\milli\second}
+actuator time constant. The closed loop is
+\begin{equation}
+\bm{x}_{k+1} = \left(\bm{\Phi} - \bm{\Gamma}\bm{K}\right)\bm{x}_k ,
+\qquad z_i = \lambda_i\!\left(\bm{\Phi} - \bm{\Gamma}\bm{K}\right),
+\qquad s_i = \frac{\ln z_i}{T},
+\end{equation}
+where $(\bm{\Phi}, \bm{\Gamma})$ is the zero-order-hold discretization of the
+design model. Set-point terms shift the equilibrium but do not move the poles.
+
+\paragraph{Weight selection.} All weighting matrices are diagonal. Their entries
+were chosen by a numerical search on the logarithm of each weight. Candidate
+designs were scored against the requirements of Table~\ref{tab:reqs}, with the
+secondary preference for small steady-state error on the loaded plant. The
+search was started from several initial points. The resulting weights were
+rounded to half-integers (three significant figures for large values) and
+verified by simulation.
+
+\paragraph{Reading the tables.} In each subsection, the modes table lists the
+closed-loop poles slowest first, with complex-conjugate pairs on one row. The
+dominant state is the one with the largest participation factor
+$p_{ki} = |v_{ki}\,w_{ik}|$, where $\bm{v}_i$ and $\bm{w}_i$ are the right and
+left eigenvectors of mode $i$; unlike the eigenvector entries, participation
+does not depend on the units of each state. A pole on the negative real axis
+($z < 0$, marked $^\dagger$) alternates sign every sample and has no continuous
+equivalent; its $\ln z$ carries an imaginary part $\pi/T$. Eigenvector columns
+are numbered as in the modes table and scaled so that the largest entry is 1;
+their entries mix units (\si{\radian}, \si{\radian\per\second},
+\si{\newton\meter}, \si{\radian\second}). Throughout, $\delta$ denotes a
+perturbation from the pick pose, $\delta\tau_{c,i}$ is the commanded torque
+perturbation and $\xi_i$ is the integrated angle error of joint $i$.
+
+%-----------------------------------------------------------------------
+\subsection{Sampled-Data Regulator (SDR)}
+\label{sec:cl_sdr}
+
+The SDR regulates the arm back to the pick pose $\qvec_e$. It starts from a
+joint offset $\delta\qvec_0 = [5^\circ,\ 5^\circ,\ 2^\circ]^T$ (pitch part
+\ang{5.4}, 72\% of the \ang{7.5} validity radius) with no command, and applies
+$\bm{u}_k = -\bm{K}\bm{x}_k$.
+
+The state and input vectors of the design model are
+\input{results/closedLoop/SDR_state}
+The closed-loop characteristics are listed in Table~\ref{tab:sdr_modes}. Its
+fastest mode lies on the negative real axis ($z \approx -0.10$, marked
+$^\dagger$) and decays almost completely within one sample: this design reaches
+the limit of what the \SI{2}{\milli\second} sample period can support.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/SDR_modes.tex}
+\caption{SDR closed-loop characteristics, slowest mode first.}
+\label{tab:sdr_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:sdr_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/SDR_eigvec.tex}
+\caption{SDR closed-loop eigenvectors. Column numbers match the modes in
+Table~\ref{tab:sdr_modes}; each column is scaled so its largest entry is 1.}
+\label{tab:sdr_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:sdr_weights}. All
+weighting matrices are diagonal.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/SDR_weights.tex}
+\caption{SDR weighting-matrix diagonals.}
+\label{tab:sdr_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:sdr_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/SDR_gains.tex}
+\caption{SDR gain matrix $\bm{K}$, transposed: each column is the gain from
+every state to one input.}
+\label{tab:sdr_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:sdr_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoop/SDR_response.pdf}
+\caption{SDR response on the correctly modeled plant (joint space).}
+\label{fig:sdr_response}
+\end{figure}
+
+
+%-----------------------------------------------------------------------
+\subsection{Proportional-Integral Sampled-Data Regulator (PI-SDR)}
+\label{sec:cl_pisdr}
+
+The PI-SDR regulates to the pick pose from the same initial offset as the SDR,
+and adds an integrator on each joint-angle error, $\dot{\bm{\xi}} = \bm{H}\bm{x}$.
+The integrators drive the steady-state angle error to zero under constant
+disturbances, such as the gravity torque of an unmodeled payload. The control
+is $\bm{u}_k = -\bm{K}_1\bm{x}_k - \bm{K}_2\bm{\xi}_k$.
+
+The state and input vectors of the design model are
+\input{results/closedLoop/PI_SDR_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:pisdr_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_SDR_modes.tex}
+\caption{PI-SDR closed-loop characteristics, slowest mode first.}
+\label{tab:pisdr_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:pisdr_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_SDR_eigvec.tex}
+\caption{PI-SDR closed-loop eigenvectors. Column numbers match the modes in
+Table~\ref{tab:pisdr_modes}; each column is scaled so its largest entry is 1.}
+\label{tab:pisdr_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:pisdr_weights}. All
+weighting matrices are diagonal.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_SDR_weights.tex}
+\caption{PI-SDR weighting-matrix diagonals.}
+\label{tab:pisdr_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:pisdr_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_SDR_gains.tex}
+\caption{PI-SDR gain matrix $\bm{K}$, transposed: each column is the gain from
+every state to one input.}
+\label{tab:pisdr_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:pisdr_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoop/PI_SDR_response.pdf}
+\caption{PI-SDR response on the correctly modeled plant (joint space).}
+\label{fig:pisdr_response}
+\end{figure}
+
+
+%-----------------------------------------------------------------------
+\subsection{Nonzero Set Point (NZSP)}
+\label{sec:cl_nzsp}
+
+The NZSP moves the arm from the pick pose to the set point
+$\delta\qvec^* = [90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T$: a quarter turn
+about the base and a straight \SI{30}{\milli\meter} lift. The pitch excursion
+is \ang{6.7}, or 89\% of the \ang{7.5} validity radius; the yaw adds no model
+error because $\bm{A}$ and $\bm{B}$ do not depend on $\theta_1$. The trim
+$[\bm{x}^{*};\ \bm{u}^{*}] = [\bm{\Pi}_{12};\ \bm{\Pi}_{22}]\,\delta\bm{y}^{*}$
+comes from the quad-partition matrix, and the control is
+$\bm{u}_k = \bm{u}^* - \bm{K}(\bm{x}_k - \bm{x}^*)$.
+
+The state and input vectors of the design model are
+\input{results/closedLoop/NZSP_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:nzsp_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/NZSP_modes.tex}
+\caption{NZSP closed-loop characteristics, slowest mode first.}
+\label{tab:nzsp_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:nzsp_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/NZSP_eigvec.tex}
+\caption{NZSP closed-loop eigenvectors. Column numbers match the modes in
+Table~\ref{tab:nzsp_modes}; each column is scaled so its largest entry is 1.}
+\label{tab:nzsp_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:nzsp_weights}. All
+weighting matrices are diagonal.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/NZSP_weights.tex}
+\caption{NZSP weighting-matrix diagonals.}
+\label{tab:nzsp_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:nzsp_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/NZSP_gains.tex}
+\caption{NZSP gain matrix $\bm{K}$, transposed: each column is the gain from
+every state to one input.}
+\label{tab:nzsp_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:nzsp_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoop/NZSP_response.pdf}
+\caption{NZSP response on the correctly modeled plant (joint space).}
+\label{fig:nzsp_response}
+\end{figure}
+
+
+%-----------------------------------------------------------------------
+\subsection{Proportional-Integral Nonzero Set Point (PI-NZSP)}
+\label{sec:cl_pinzsp}
+
+The PI-NZSP tracks the same set point as the NZSP and adds an integrator on
+each joint-angle tracking error, $\bm{\xi}_{k+1} = \bm{\xi}_k + T(\bm{H}\bm{x}_k - \delta\bm{y}^*)$.
+The integrators remove steady-state error when the model is wrong, at the cost
+of some overshoot (limited to 10\%). The control is
+$\bm{u}_k = \bm{u}^* - \bm{K}_1(\bm{x}_k - \bm{x}^*) - \bm{K}_2\bm{\xi}_k$.
+
+The state and input vectors of the design model are
+\input{results/closedLoop/PI_NZSP_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:pinzsp_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_NZSP_modes.tex}
+\caption{PI-NZSP closed-loop characteristics, slowest mode first.}
+\label{tab:pinzsp_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:pinzsp_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_NZSP_eigvec.tex}
+\caption{PI-NZSP closed-loop eigenvectors. Column numbers match the modes in
+Table~\ref{tab:pinzsp_modes}; each column is scaled so its largest entry is 1.}
+\label{tab:pinzsp_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:pinzsp_weights}. All
+weighting matrices are diagonal.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_NZSP_weights.tex}
+\caption{PI-NZSP weighting-matrix diagonals.}
+\label{tab:pinzsp_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:pinzsp_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_NZSP_gains.tex}
+\caption{PI-NZSP gain matrix $\bm{K}$, transposed: each column is the gain from
+every state to one input.}
+\label{tab:pinzsp_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:pinzsp_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoop/PI_NZSP_response.pdf}
+\caption{PI-NZSP response on the correctly modeled plant (joint space).}
+\label{fig:pinzsp_response}
+\end{figure}
+
+
+%-----------------------------------------------------------------------
+\subsection{PI Nonzero Set Point with Control Rate Weighting (PI-CRW-NZSP)}
+\label{sec:cl_picrwnzsp}
+
+The PI-CRW-NZSP tracks the same set point with integral action, and also makes
+the torque command a state whose rate is the new input. The weight
+$\bm{S}$ on that rate penalizes abrupt command changes, so the command is
+smooth and far below the torque-rate limit. The rate command is
+$\dot{\bm{u}}_k = -\bm{K}_1(\bm{x}_k - \bm{x}^*) - \bm{K}_2(\bm{u}_k - \bm{u}^*) - \bm{K}_3\bm{\xi}_k$,
+held over each sample and integrated into $\bm{u}$. Here $\bm{R}$ weights the
+command state and $\bm{S}$ weights its rate.
+
+The state and input vectors of the design model are
+\input{results/closedLoop/PI_CRW_NZSP_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:picrwnzsp_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_CRW_NZSP_modes.tex}
+\caption{PI-CRW-NZSP closed-loop characteristics, slowest mode first.}
+\label{tab:picrwnzsp_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:picrwnzsp_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_CRW_NZSP_eigvec.tex}
+\caption{PI-CRW-NZSP closed-loop eigenvectors. Column numbers match the modes in
+Table~\ref{tab:picrwnzsp_modes}; each column is scaled so its largest entry is 1.}
+\label{tab:picrwnzsp_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:picrwnzsp_weights}. All
+weighting matrices are diagonal.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_CRW_NZSP_weights.tex}
+\caption{PI-CRW-NZSP weighting-matrix diagonals.}
+\label{tab:picrwnzsp_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:picrwnzsp_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoop/PI_CRW_NZSP_gains.tex}
+\caption{PI-CRW-NZSP gain matrix $\bm{K}$, transposed: each column is the gain from
+every state to one input.}
+\label{tab:picrwnzsp_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:picrwnzsp_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoop/PI_CRW_NZSP_response.pdf}
+\caption{PI-CRW-NZSP response on the correctly modeled plant (joint space).}
+\label{fig:picrwnzsp_response}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Sinusoid Tracking}
+\label{sec:cl_joint_sine}
+
+The three nonzero-set-point designs are also commanded with a sinusoid about
+the step set point of Section~\ref{sec:cl_nzsp},
+\begin{equation}
+\delta\bm{y}^*(t) = \underbrace{[90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T}_{\text{step set point}}
++ \underbrace{[20^\circ,\ 2^\circ,\ 2^\circ]^T}_{\bm{a}}\sin(\omega t),
+\qquad \omega = \SI{0.5}{\radian\per\second}.
+\label{eq:joint_sine}
+\end{equation}
+Because the set point already uses \ang{6.7} of the \ang{7.5} validity
+radius, the pitch amplitudes are kept to \ang{2}; the largest excursion from
+$\qvec_e$ is then \ang{7.48}. The yaw amplitude is unrestricted by the model,
+which does not depend on $\theta_1$. The frequency is about one fifth of the
+slowest closed-loop mode of the NZSP (\SI{2.3}{\radian\per\second}, mostly
+yaw), so the command lies inside the tracking bandwidth of every design.
+
+The gains are unchanged. The only difference is that the command term is
+evaluated at every sample instead of once: for the NZSP,
+$\bm{u}_k = (\bm{\Pi}_{22} + \bm{K}\bm{\Pi}_{12})\,\delta\bm{y}^*(t_k) - \bm{K}\bm{x}_k$,
+and the integrators of the PI designs accumulate $\bm{H}\bm{x}_k -
+\delta\bm{y}^*(t_k)$. The matrices $\bm{\Pi}_{12}$ and $\bm{\Pi}_{22}$ give the
+trim for a constant command; they omit the velocity and acceleration needed
+to follow a moving one, so a steady amplitude and phase error remains. Its
+size is set by the closed-loop frequency response at $\omega$, and it is
+largest on the yaw, the slowest loop. The closed-loop frequency response
+predicts a yaw lag of about \ang{23} for the NZSP, \ang{18} for the PI-NZSP and
+\ang{14} for the PI-CRW-NZSP, with amplitude ratios within a few percent of
+one and smaller lags on the pitch joints. Integral action cannot remove a
+sinusoidal error, but the higher low-frequency loop gain of the PI designs
+shortens the lag. Each figure reports the amplitude ratio and lag fitted over
+the last two periods, after the step transient of the first seconds has
+decayed.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_sinusoid_NZSP_3DOF.pdf}
+\caption{Joint-space NZSP tracking the sinusoid of Eq.~\eqref{eq:joint_sine} on the correctly modeled plant. Left: joint angles and command (dashed). Right: joint torques and torque rates with their limits.}
+\label{fig:jsin_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_sinusoid_PI_NZSP_3DOF.pdf}
+\caption{Joint-space PI-NZSP tracking the sinusoid on the correctly modeled plant.}
+\label{fig:jsin_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_sinusoid_PI_CRW_NZSP_3DOF.pdf}
+\caption{Joint-space PI-CRW-NZSP tracking the sinusoid on the correctly modeled plant.}
+\label{fig:jsin_picrw}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Time Histories on the Mismodeled Plant}
+\label{sec:cl_joint_mis}
+
+The same gains are now run on the plant carrying the \SI{2}{\kilo\gram}
+payload (Appendix~\ref{app:numerical}), without retuning. The payload doubles
+the yaw inertia, roughly quadruples the elbow inertia $Q$, and raises the
+shoulder holding torque from \num{12.2} to \SI{21.0}{\newton\meter}
+(Table~\ref{tab:poses}). Because the controllers still apply the unloaded
+holding torque $\uvec_e$, the difference $\Gvec_{\mathrm{true}}(\qvec_e) -
+\uvec_e$ acts as a constant disturbance torque, while the changed $\Mmat$
+alters the transient. Table~\ref{tab:joint_mis} summarizes the result at the
+end of each \SI{8}{\second} run. The SDR has no mismodeled case: it regulates
+from an initial offset and carries no payload.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Controller & $\delta\theta - \delta\theta^*$ at \SI{8}{\second} [deg] & Hand error at \SI{8}{\second} [\si{\milli\meter}] & Peak $|\tau_2|$ [\si{\newton\meter}] \\
+ & $(\theta_1,\ \theta_2,\ \theta_3)$ & $(\rho_E,\ h_E)$ & \\
+\midrule
+NZSP        & $(0.02,\ -9.22,\ -9.08)$ & $(-85.4,\ -80.3)$ & 20.7 \\
+PI-NZSP     & $(0.12,\ -0.12,\ -0.12)$ & $(-2.2,\ -1.4)$   & 21.9 \\
+PI-CRW-NZSP & $(0.32,\ -0.52,\ -0.42)$ & $(-5.1,\ -5.2)$   & 22.1 \\
+PI-SDR      & $(-0.06,\ -0.26,\ -0.01)$ & $(x,y,z) = (-1.1,\ -0.5,\ -2.1)$ & 26.3 \\
+\bottomrule
+\end{tabular}
+\caption{Joint-space controllers on the plant with the unmodeled
+\SI{2}{\kilo\gram} payload, same gains as on the nominal plant. Hand errors
+come from the nonlinear forward kinematics; for the PI-SDR they are the
+Cartesian error to the pick point.}
+\label{tab:joint_mis}
+\end{table}
+
+Figures~\ref{fig:jmis_nzsp}--\ref{fig:jmis_pisdr} give the full time histories
+of the step commands on the loaded plant, and
+Figures~\ref{fig:jmis_sin_nzsp}--\ref{fig:jmis_sin_picrw} the sinusoidal
+commands of Section~\ref{sec:cl_joint_sine}. In the sinusoidal runs the NZSP
+oscillates about a center that sits below the command by the same gravity
+droop as in its step response, while the integral designs remove that offset
+and leave only the tracking lag.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space NZSP step response on the loaded plant (same gains as on the nominal plant).}
+\label{fig:jmis_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_PI_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space PI-NZSP step response on the loaded plant.}
+\label{fig:jmis_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_PI_CRW_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space PI-CRW-NZSP step response on the loaded plant.}
+\label{fig:jmis_picrw}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_PI_SDR_3DOF_misModeledMass.pdf}
+\caption{Joint-space PI-SDR regulation on the loaded plant.}
+\label{fig:jmis_pisdr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_sinusoid_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space NZSP sinusoid tracking on the loaded plant.}
+\label{fig:jmis_sin_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_sinusoid_PI_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space PI-NZSP sinusoid tracking on the loaded plant.}
+\label{fig:jmis_sin_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space/joint_sinusoid_PI_CRW_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space PI-CRW-NZSP sinusoid tracking on the loaded plant.}
+\label{fig:jmis_sin_picrw}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Comparisons}
+\label{sec:cl_joint_cmp}
+
+Figures~\ref{fig:joint_nzsp_mis}--\ref{fig:joint_mis_pi} overlay pairs of
+step responses to isolate the effect of the payload and of integral action.
+
+\paragraph{Nominal versus loaded NZSP.} Figure~\ref{fig:joint_nzsp_mis} shows
+the NZSP on both plants. The yaw is unaffected, since gravity exerts no torque
+about the base axis, but the shoulder and elbow each settle about \ang{9}
+below their commands. That droop is the proportional response to the
+unmodeled gravity torque: the gains supply only the torque needed to hold the
+unloaded arm, and the remaining torque comes from a steady-state angle error.
+At the hand it is a miss of about \SI{8}{\centi\meter} in both reach and
+height.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space_comparisons/joint_NZSP_3DOF_vs_joint_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space NZSP on the nominal and the loaded plant (same gains).
+Left: joint angles and command. Right: loaded minus nominal.}
+\label{fig:joint_nzsp_mis}
+\end{figure}
+
+\paragraph{Effect of integral action on the nominal plant.}
+Figure~\ref{fig:joint_nzsp_pinzsp} compares the NZSP and PI-NZSP on the
+correctly modeled plant. With an exact model the integrators have nothing to
+remove, so the PI-NZSP gains nothing in steady state and pays in overshoot:
+its shoulder and elbow overshoot by about 10\%, against none for the NZSP.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space_comparisons/joint_NZSP_3DOF_vs_joint_PI_NZSP_3DOF.pdf}
+\caption{Joint-space NZSP and PI-NZSP on the nominal plant.}
+\label{fig:joint_nzsp_pinzsp}
+\end{figure}
+
+\paragraph{Effect of integral action on the loaded plant.}
+Figure~\ref{fig:joint_mis_pi} repeats the comparison with the payload. Here
+the integrators earn their place: they accumulate the angle error caused by
+the unmodeled gravity torque and drive it out, so the PI-NZSP ends within
+about \ang{0.1} of every command where the NZSP misses by \ang{9}.
+The transient is still altered by the changed inertia, which integral action
+does not correct.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_space_comparisons/joint_NZSP_3DOF_misModeledMass_vs_joint_PI_NZSP_3DOF_misModeledMass.pdf}
+\caption{Joint-space NZSP and PI-NZSP on the loaded plant (same gains as on
+the nominal plant).}
+\label{fig:joint_mis_pi}
+\end{figure}
+
+All loaded runs remain stable and within the torque limits; the largest
+shoulder torque is \SI{26.3}{\newton\meter} (PI-SDR) against the
+\SI{30}{\newton\meter} limit.
+
+%=======================================================================
+\section{Task-Space Closed-Loop Control}
+\label{sec:taskspace}
+%=======================================================================
+
+The five controllers are now repeated with the hand position as the
+controlled output. Everything else is held the same as in joint space: the
+design model, the sample period, the actuator model, the requirements of
+Section~\ref{sec:requirements}, and the state and control weights
+$\bm{Q}$ and $\bm{R}$. Only the output matrix and, for the integral designs,
+the integrator weights change. As in joint space, the designs are followed by
+sinusoid tracking (Section~\ref{sec:cl_task_sine}), the time histories on the
+loaded plant (Section~\ref{sec:cl_task_mis}) and the comparisons
+(Section~\ref{sec:cl_task_cmp}).
+
+%-----------------------------------------------------------------------
+\subsection{Task-Space Formulation}
+\label{sec:ts_form}
+
+\paragraph{Output.} A large yaw is not representable through the linearized
+Cartesian kinematics, so the hand is described in the cylindrical coordinates
+$(\rho_E,\ \theta_1,\ h_E)$ of Section~\ref{sec:posechoice}, in which yaw is
+exactly linear. The output matrix becomes
+\begin{equation}
+\bm{H} = \begin{bmatrix}\bm{J}_{cyl}(\qvec_e) & \bm{0}_{3\times6}\end{bmatrix},
+\qquad
+\bm{J}_{cyl}(\qvec_e) =
+\begin{bmatrix}
+0 & 0.2300 & 0.2692 \\
+1 & 0 & 0 \\
+0 & 0.4500 & 0.1324
+\end{bmatrix},
+\end{equation}
+and the NZSP command is $\delta\bm{y}^* = [0,\ \pi/2,\ \SI{0.030}{\meter}]^T$.
+$\bm{J}_{cyl}$ is well conditioned at the pick pose ($\det = 0.091$, condition
+number 6.2) and $\bm{J}_{cyl}^{-1}\delta\bm{y}^* =
+[90^\circ,\ 5.10^\circ,\ -4.36^\circ]^T$, the joint-space command.
+
+\paragraph{What changes, and what does not.} The gain $\bm{K}$ of the SDR and
+NZSP depends only on $(\bm{\Phi}, \bm{\Gamma}, \bm{Q}, \bm{R})$, not on
+$\bm{H}$. The output enters the NZSP only through the trim, and because
+$\bm{J}_{cyl}$ is square and invertible the task-space trim is the
+joint-space trim. The task-space SDR and NZSP therefore reuse the joint-space
+gains and reproduce the joint-space responses exactly
+(Section~\ref{sec:compare}). For the integral designs, $\bm{H}$ also defines
+what the integrators accumulate,
+\begin{equation}
+\bm{\xi}_{k+1} = \bm{\xi}_k + T\,\bm{J}_{cyl}\left(\delta\qvec_k - \delta\qvec^*\right),
+\end{equation}
+so the integrated errors are in reach (\si{\meter}), yaw (\si{\radian}) and
+height (\si{\meter}). This changes the augmented system and therefore the gains
+and the transient.
+
+\paragraph{Integrator scaling.} Because the three integrated errors have
+different units and sizes, each is scaled by its settling band before
+weighting,
+\begin{equation}
+\bm{Q}_I = \bm{D}_I^T\,\bar{\bm{Q}}_I\,\bm{D}_I, \qquad
+\bm{D}_I = \mathrm{diag}\!\left(\tfrac{1}{\SI{2}{\milli\meter}},\
+\tfrac{1}{\ang{1.8}},\ \tfrac{1}{\SI{0.6}{\milli\meter}}\right),
+\end{equation}
+so that a unit entry of $\bar{\bm{Q}}_I$ weights one band-width of error. This
+is a change of units only (Bryson's rule): it does not change the optimal
+controller for given weights. The weight tables below list the resulting
+$\bm{Q}_I$ used in the Riccati equation.
+
+\paragraph{Tuning.} The PI-SDR, PI-NZSP and PI-CRW-NZSP keep the joint-space
+$\bm{Q}$ and $\bm{R}$ of the same controller, and only $\bar{\bm{Q}}_I$ (and
+$\bm{S}$ for the PI-CRW-NZSP) is retuned, to the same requirements. Settling
+and overshoot are measured on the hand position from the nonlinear forward
+kinematics, with the task-space bands of Table~\ref{tab:reqs}. Because most of
+the retuned entries are far below one, they are kept to three significant
+figures rather than half-integers. In the task-space PI-NZSP and PI-CRW-NZSP,
+the yaw integrator weight goes to essentially zero (closed-loop time constant
+of order $10^4$~\si{\second}). This is harmless: gravity exerts no torque about
+the yaw axis, so there is no constant yaw disturbance to integrate out, and a
+stronger yaw integrator pushed the yaw settling time past \SI{4}{\second}.
+
+\paragraph{The linearization floor.} The response figures measure the hand
+through the nonlinear forward kinematics. The commanded joint configuration
+places the hand \SI{1.28}{\milli\meter} short in reach and
+\SI{0.17}{\milli\meter} short in height of the cylindrical target, because the
+command was mapped through the linear $\bm{J}_{cyl}$. Every NZSP-type design
+in either space settles there; it lies inside the bands and is not a tuning
+error. Integrators on $\bm{J}_{cyl}\delta\qvec$ cannot remove it, since they
+see the linear estimate of the hand position rather than a measurement of it.
+
+The tables in the subsections that follow are read exactly as in
+Section~\ref{sec:synthesis}; $\xi_\rho$, $\xi_{\theta_1}$ and $\xi_z$ denote
+the integrated reach, yaw and height errors.
+
+%-----------------------------------------------------------------------
+\subsection{Sampled-Data Regulator (SDR)}
+\label{sec:cl_tsdr}
+
+The task-space SDR regulates the hand back to the pick point from the same
+initial joint offset as in joint space, which places the hand about
+\SI{67}{\milli\meter} away. A regulator has no output in its control law, so it
+is identical to the joint-space SDR, with the same gains; it is included here
+to complete the set. Settling is measured on the Cartesian hand error with a
+\SI{2}{\milli\meter} band per axis.
+
+The state and input vectors of the design model are
+\input{results/closedLoopTask/SDR_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:tsdr_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/SDR_modes.tex}
+\caption{Task-space SDR closed-loop characteristics, slowest mode first.}
+\label{tab:tsdr_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:tsdr_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/SDR_eigvec.tex}
+\caption{Task-space SDR closed-loop eigenvectors. Column numbers match the
+modes in Table~\ref{tab:tsdr_modes}; each column is scaled so its largest
+entry is 1.}
+\label{tab:tsdr_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:tsdr_weights}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/SDR_weights.tex}
+\caption{Task-space SDR weighting-matrix diagonals.}
+\label{tab:tsdr_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:tsdr_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/SDR_gains.tex}
+\caption{Task-space SDR gain matrix $\bm{K}$, transposed: each column is the
+gain from every state to one input.}
+\label{tab:tsdr_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:tsdr_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoopTask/SDR_response.pdf}
+\caption{Task-space SDR response on the correctly modeled plant. Left: hand
+position from the nonlinear forward kinematics, with target (dashed) and
+settling band (dotted), and the joint angles. Right: joint torques and torque
+rates with their limits.}
+\label{fig:tsdr_response}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Proportional-Integral Sampled-Data Regulator (PI-SDR)}
+\label{sec:cl_tpisdr}
+
+The task-space PI-SDR regulates to the pick point with integrators on the
+reach, yaw and height errors, $\dot{\bm{\xi}} = \bm{J}_{cyl}\,\delta\qvec$,
+using the joint-space $\bm{Q}$ and $\bm{R}$.
+
+The state and input vectors of the design model are
+\input{results/closedLoopTask/PI_SDR_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:tpisdr_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_SDR_modes.tex}
+\caption{Task-space PI-SDR closed-loop characteristics, slowest mode first.}
+\label{tab:tpisdr_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:tpisdr_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_SDR_eigvec.tex}
+\caption{Task-space PI-SDR closed-loop eigenvectors. Column numbers match the
+modes in Table~\ref{tab:tpisdr_modes}; each column is scaled so its largest
+entry is 1.}
+\label{tab:tpisdr_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:tpisdr_weights}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_SDR_weights.tex}
+\caption{Task-space PI-SDR weighting-matrix diagonals, after the band scaling of the integrator weights.}
+\label{tab:tpisdr_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:tpisdr_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_SDR_gains.tex}
+\caption{Task-space PI-SDR gain matrix $\bm{K}$, transposed: each column is the
+gain from every state to one input.}
+\label{tab:tpisdr_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:tpisdr_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoopTask/PI_SDR_response.pdf}
+\caption{Task-space PI-SDR response on the correctly modeled plant. Left: hand
+position from the nonlinear forward kinematics, with target (dashed) and
+settling band (dotted), and the joint angles. Right: joint torques and torque
+rates with their limits.}
+\label{fig:tpisdr_response}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Nonzero Set Point (NZSP)}
+\label{sec:cl_tnzsp}
+
+The task-space NZSP commands $\delta\bm{y}^* = [0,\ \pi/2,\
+\SI{0.030}{\meter}]^T$: hold the reach, turn a quarter turn about the base and
+lift \SI{30}{\milli\meter}. It uses the joint-space gains, and its trim maps to
+the joint-space command.
+
+The state and input vectors of the design model are
+\input{results/closedLoopTask/NZSP_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:tnzsp_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/NZSP_modes.tex}
+\caption{Task-space NZSP closed-loop characteristics, slowest mode first.}
+\label{tab:tnzsp_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:tnzsp_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/NZSP_eigvec.tex}
+\caption{Task-space NZSP closed-loop eigenvectors. Column numbers match the
+modes in Table~\ref{tab:tnzsp_modes}; each column is scaled so its largest
+entry is 1.}
+\label{tab:tnzsp_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:tnzsp_weights}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/NZSP_weights.tex}
+\caption{Task-space NZSP weighting-matrix diagonals.}
+\label{tab:tnzsp_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:tnzsp_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/NZSP_gains.tex}
+\caption{Task-space NZSP gain matrix $\bm{K}$, transposed: each column is the
+gain from every state to one input.}
+\label{tab:tnzsp_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:tnzsp_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoopTask/NZSP_response.pdf}
+\caption{Task-space NZSP response on the correctly modeled plant. Left: hand
+position from the nonlinear forward kinematics, with target (dashed) and
+settling band (dotted), and the joint angles. Right: joint torques and torque
+rates with their limits.}
+\label{fig:tnzsp_response}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Proportional-Integral Nonzero Set Point (PI-NZSP)}
+\label{sec:cl_tpinzsp}
+
+The task-space PI-NZSP tracks the same task-space command with integrators on
+the reach, yaw and height tracking errors, using the joint-space $\bm{Q}$ and
+$\bm{R}$.
+
+The state and input vectors of the design model are
+\input{results/closedLoopTask/PI_NZSP_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:tpinzsp_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_NZSP_modes.tex}
+\caption{Task-space PI-NZSP closed-loop characteristics, slowest mode first.}
+\label{tab:tpinzsp_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:tpinzsp_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_NZSP_eigvec.tex}
+\caption{Task-space PI-NZSP closed-loop eigenvectors. Column numbers match the
+modes in Table~\ref{tab:tpinzsp_modes}; each column is scaled so its largest
+entry is 1.}
+\label{tab:tpinzsp_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:tpinzsp_weights}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_NZSP_weights.tex}
+\caption{Task-space PI-NZSP weighting-matrix diagonals, after the band scaling of the integrator weights.}
+\label{tab:tpinzsp_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:tpinzsp_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_NZSP_gains.tex}
+\caption{Task-space PI-NZSP gain matrix $\bm{K}$, transposed: each column is the
+gain from every state to one input.}
+\label{tab:tpinzsp_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:tpinzsp_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoopTask/PI_NZSP_response.pdf}
+\caption{Task-space PI-NZSP response on the correctly modeled plant. Left: hand
+position from the nonlinear forward kinematics, with target (dashed) and
+settling band (dotted), and the joint angles. Right: joint torques and torque
+rates with their limits.}
+\label{fig:tpinzsp_response}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{PI Nonzero Set Point with Control Rate Weighting (PI-CRW-NZSP)}
+\label{sec:cl_tpicrwnzsp}
+
+The task-space PI-CRW-NZSP tracks the same task-space command with integral
+action on the task errors and the torque command as a state, using the
+joint-space $\bm{Q}$ and $\bm{R}$; $\bar{\bm{Q}}_I$ and the rate weight
+$\bm{S}$ are retuned.
+
+The state and input vectors of the design model are
+\input{results/closedLoopTask/PI_CRW_NZSP_state.tex}
+The closed-loop characteristics are listed in Table~\ref{tab:tpicrwnzsp_modes}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_CRW_NZSP_modes.tex}
+\caption{Task-space PI-CRW-NZSP closed-loop characteristics, slowest mode first.}
+\label{tab:tpicrwnzsp_modes}
+\end{table}
+
+The corresponding eigenvectors are given in Table~\ref{tab:tpicrwnzsp_eigvec}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_CRW_NZSP_eigvec.tex}
+\caption{Task-space PI-CRW-NZSP closed-loop eigenvectors. Column numbers match the
+modes in Table~\ref{tab:tpicrwnzsp_modes}; each column is scaled so its largest
+entry is 1.}
+\label{tab:tpicrwnzsp_eigvec}
+\end{table}
+
+The weights used in the design are given in Table~\ref{tab:tpicrwnzsp_weights}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_CRW_NZSP_weights.tex}
+\caption{Task-space PI-CRW-NZSP weighting-matrix diagonals, after the band scaling of the integrator weights.}
+\label{tab:tpicrwnzsp_weights}
+\end{table}
+
+Solving the discrete Riccati equation with these weights gives the gains in
+Table~\ref{tab:tpicrwnzsp_gains}.
+
+\begin{table}[H]
+\centering
+\small
+\input{results/closedLoopTask/PI_CRW_NZSP_gains.tex}
+\caption{Task-space PI-CRW-NZSP gain matrix $\bm{K}$, transposed: each column is the
+gain from every state to one input.}
+\label{tab:tpicrwnzsp_gains}
+\end{table}
+
+The simulated response on the correctly modeled plant is shown in
+Figure~\ref{fig:tpicrwnzsp_response}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/closedLoopTask/PI_CRW_NZSP_response.pdf}
+\caption{Task-space PI-CRW-NZSP response on the correctly modeled plant. Left: hand
+position from the nonlinear forward kinematics, with target (dashed) and
+settling band (dotted), and the joint angles. Right: joint torques and torque
+rates with their limits.}
+\label{fig:tpicrwnzsp_response}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Sinusoid Tracking}
+\label{sec:cl_task_sine}
+
+The task-space NZSP designs track the same kind of command in hand
+coordinates, a sinusoid about the step set point of
+Section~\ref{sec:cl_tnzsp}:
+\begin{equation}
+\delta\bm{y}^*(t) = [\SI{0}{\milli\meter},\ 90^\circ,\ \SI{30}{\milli\meter}]^T
++ [\SI{10}{\milli\meter},\ 20^\circ,\ \SI{10}{\milli\meter}]^T\sin(\omega t),
+\qquad \omega = \SI{0.5}{\radian\per\second},
+\label{eq:task_sine}
+\end{equation}
+in $(\rho_E,\ \theta_1,\ h_E)$. Mapped through $\bm{J}_{cyl}^{-1}$, the
+largest pitch excursion from $\qvec_e$ is \ang{7.1}, inside the validity
+radius. The implementation is the same as in joint space: the command term
+and the integrator error are evaluated at every sample. Since the task-space
+NZSP has the joint-space gain, its yaw lags by the same \ang{23}; the PI
+designs again track more closely, here because their integrators act directly
+on the hand coordinates. The figures measure the hand with the nonlinear
+forward kinematics and report, in addition to the per-axis amplitude ratio and
+lag, the largest three-dimensional distance between the hand and the moving
+target over the last two periods.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_sinusoid_NZSP_3DOF.pdf}
+\caption{Task-space NZSP tracking the sinusoid of Eq.~\eqref{eq:task_sine} on the correctly modeled plant. Left: hand position from the nonlinear forward kinematics, with the command (dashed), and the joint angles. Right: joint torques and torque rates with their limits.}
+\label{fig:tsin_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_sinusoid_PI_NZSP_3DOF.pdf}
+\caption{Task-space PI-NZSP tracking the sinusoid on the correctly modeled plant.}
+\label{fig:tsin_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_sinusoid_PI_CRW_NZSP_3DOF.pdf}
+\caption{Task-space PI-CRW-NZSP tracking the sinusoid on the correctly modeled plant.}
+\label{fig:tsin_picrw}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Time Histories on the Mismodeled Plant}
+\label{sec:cl_task_mis}
+
+On the plant with the \SI{2}{\kilo\gram} payload, with the same gains, the
+results at \SI{8}{\second} are those of Table~\ref{tab:task_mis}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Controller & Hand error at \SI{8}{\second} & Peak $|\tau_2|$ [\si{\newton\meter}] \\
+\midrule
+NZSP        & $\rho_E$ \SI{-85.4}{\milli\meter}, $h_E$ \SI{-80.3}{\milli\meter} & 20.7 \\
+PI-NZSP     & $\rho_E$ \SI{-2.5}{\milli\meter}, $h_E$ \SI{-1.2}{\milli\meter} & 21.9 \\
+PI-CRW-NZSP & $\rho_E$ \SI{-1.3}{\milli\meter}, $h_E$ \SI{-0.4}{\milli\meter} & 23.2 \\
+PI-SDR      & $(x,y,z) = (-4.6,\ -0.8,\ -4.6)$~\si{\milli\meter} & 26.1 \\
+\bottomrule
+\end{tabular}
+\caption{Task-space controllers on the loaded plant, same gains. Yaw errors
+are below \ang{0.03} in every case.}
+\label{tab:task_mis}
+\end{table}
+
+Figures~\ref{fig:tmis_nzsp}--\ref{fig:tmis_pisdr} give the step time
+histories on the loaded plant and
+Figures~\ref{fig:tmis_sin_nzsp}--\ref{fig:tmis_sin_picrw} the sinusoidal ones.
+As in joint space, the NZSP oscillates about a center offset by the gravity
+droop, which the integral designs remove.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space NZSP step response on the loaded plant (same gains as on the nominal plant).}
+\label{fig:tmis_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_PI_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space PI-NZSP step response on the loaded plant.}
+\label{fig:tmis_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_PI_CRW_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space PI-CRW-NZSP step response on the loaded plant.}
+\label{fig:tmis_picrw}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_PI_SDR_3DOF_misModeledMass.pdf}
+\caption{Task-space PI-SDR regulation on the loaded plant.}
+\label{fig:tmis_pisdr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_sinusoid_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space NZSP sinusoid tracking on the loaded plant.}
+\label{fig:tmis_sin_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_sinusoid_PI_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space PI-NZSP sinusoid tracking on the loaded plant.}
+\label{fig:tmis_sin_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space/task_sinusoid_PI_CRW_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space PI-CRW-NZSP sinusoid tracking on the loaded plant.}
+\label{fig:tmis_sin_picrw}
+\end{figure}
+
+%-----------------------------------------------------------------------
+\subsection{Comparisons}
+\label{sec:cl_task_cmp}
+
+Table~\ref{tab:task_nom} summarizes the task-space designs on the correctly
+modeled plant; all meet the requirements of Table~\ref{tab:reqs}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Controller & $T_S$ [\si{\second}] & Overshoot [\%] & Peak $|\tau|$ [\si{\newton\meter}] \\
+\midrule
+SDR ($x,\ y,\ z$)                  & 0.42, 0.58, 0.48 & 0, 0, 0       & 1.6, 12.7, 1.5 \\
+PI-SDR ($x,\ y,\ z$)               & 0.37, 0.88, 0.44 & 9.9, 4.8, 7.8 & 1.2, 14.0, 1.8 \\
+NZSP ($\rho_E,\ \theta_1,\ h_E$)        & 1.11, 2.20, 1.66 & --, 0, 0      & 3.2, 14.2, 1.3 \\
+PI-NZSP ($\rho_E,\ \theta_1,\ h_E$)     & 0.34, 2.23, 2.70 & --, 2.2, 9.9  & 3.6, 14.9, 1.8 \\
+PI-CRW-NZSP ($\rho_E,\ \theta_1,\ h_E$) & 0.33, 1.56, 1.33 & --, 4.8, 9.5  & 4.6, 13.8, 1.3 \\
+\bottomrule
+\end{tabular}
+\caption{Task-space designs on the correctly modeled plant. Overshoot is not
+defined for $\rho_E$, which has no commanded step. Peak torque rates are at most
+\SI{864}{\newton\meter\per\second}, and \SI{63}{\newton\meter\per\second} for the
+PI-CRW-NZSP.}
+\label{tab:task_nom}
+\end{table}
+
+The remaining figures overlay pairs of runs to isolate the effect of the
+payload and of integral action.
+
+\paragraph{Nominal versus loaded NZSP.} Figure~\ref{fig:task_nzsp_mis} shows
+the task-space NZSP on both plants, now in hand coordinates. The quarter turn
+is unaffected; the hand ends about \SI{85}{\milli\meter} short in reach and
+\SI{80}{\milli\meter} low, the same miss as the joint-space NZSP, since the
+two controllers are identical.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space_comparisons/task_NZSP_3DOF_vs_task_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space NZSP on the nominal and the loaded plant (same gains),
+hand position from the nonlinear forward kinematics. Right: loaded minus
+nominal.}
+\label{fig:task_nzsp_mis}
+\end{figure}
+
+\paragraph{Effect of integral action.} On the nominal plant
+(Figure~\ref{fig:task_nzsp_pinzsp}) the PI-NZSP again trades overshoot for
+nothing: both designs end at the same point, \SI{1.3}{\milli\meter} short in
+reach from the linearization floor, but the PI-NZSP overshoots the lift by
+about \SI{3}{\milli\meter} (10\%) and dips about \SI{12}{\milli\meter} in reach
+during the turn. With the payload (Figure~\ref{fig:task_mis_pi}) the
+integrators remove the \SI{8}{\centi\meter} miss and bring the hand within
+about \SI{2.5}{\milli\meter} of the target.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space_comparisons/task_NZSP_3DOF_vs_task_PI_NZSP_3DOF.pdf}
+\caption{Task-space NZSP and PI-NZSP on the nominal plant.}
+\label{fig:task_nzsp_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/task_space_comparisons/task_NZSP_3DOF_misModeledMass_vs_task_PI_NZSP_3DOF_misModeledMass.pdf}
+\caption{Task-space NZSP and PI-NZSP on the loaded plant (same gains as on the
+nominal plant).}
+\label{fig:task_mis_pi}
+\end{figure}
+
+%=======================================================================
+\section{Comparison of Joint-Space and Task-Space Control}
+\label{sec:compare}
+%=======================================================================
+
+Each controller has now been designed twice, with everything held the same
+except the controlled output: the model, sample period, actuator, requirements
+and state and control weights are common, and only the integrator weights of
+the PI designs were retuned. This section compares the two versions of each
+controller on the correctly modeled plant (Figures~\ref{fig:jvt_sdr}
+to~\ref{fig:jvt_picrwnzsp}) and on the loaded plant.
+
+\subsection{What Was Expected}
+
+At a pose where $\bm{J}_{cyl}$ is square and invertible, the task-space output
+is a fixed, invertible linear change of coordinates of the joint angles.
+Three predictions follow.
+\begin{enumerate}[leftmargin=*]
+\item \textbf{SDR and NZSP: identical.} Their gains do not depend on the output,
+and the NZSP trim maps to the same joint target, so the two versions should be
+the same controller.
+\item \textbf{PI designs: same steady state, different transient.} Driving the
+task-space error to zero drives the joint-space error to zero, so both
+versions should end at the same configuration. The integrators accumulate
+different combinations of the joint errors, weighted differently, so the
+transients should differ.
+\item \textbf{No improvement in final hand accuracy.} Both versions act on the
+same linear model of the hand position, so neither should remove the
+\SI{1.3}{\milli\meter} linearization floor.
+\end{enumerate}
+
+\subsection{What Is Observed}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Controller & Max $|\Delta\theta|$ [deg] & $\Delta\theta$ at \SI{8}{\second} [deg] & Loaded error [\si{\milli\meter}] \\
+ & $(\theta_1,\ \theta_2,\ \theta_3)$ & $(\theta_1,\ \theta_2,\ \theta_3)$ & joint / task \\
+\midrule
+SDR         & 0, 0, 0                & 0, 0, 0                 & -- \\
+NZSP        & 0, 0.002, 0.001        & 0, 0.002, 0.001         & 117 / 117 \\
+PI-SDR      & 0.23, 0.06, 0.13       & $-0.05$, $-0.01$, 0      & 2.4 / 6.6 \\
+PI-NZSP     & 0.12, 0.11, 0.14       & $-0.11$, 0.01, $-0.01$   & 2.8 / 2.8 \\
+PI-CRW-NZSP & 0.58, 0.66, 0.60       & $-0.32$, 0.03, $-0.02$   & 7.7 / 1.3 \\
+\bottomrule
+\end{tabular}
+\caption{Task-space versus joint-space designs, with
+$\Delta\theta = \delta\theta_{\mathrm{task}} - \delta\theta_{\mathrm{joint}}$.
+The first two columns are on the correctly modeled plant; the last is the magnitude of the three-dimensional
+hand position error on the loaded plant, including the yaw error.}
+\label{tab:jvt}
+\end{table}
+
+\paragraph{SDR and NZSP.} The prediction holds. The SDR versions coincide to
+machine precision, and the NZSP versions differ by at most \ang{0.002}, which is
+the rounding of the joint-space command to \ang{5.10} and \ang{-4.36}
+(Figures~\ref{fig:jvt_sdr} and~\ref{fig:jvt_nzsp}).
+
+\paragraph{PI designs.} The transients differ, as predicted, but only by tenths
+of a degree: at most \ang{0.23} for the PI-SDR, \ang{0.14} for the PI-NZSP and
+\ang{0.66} for the PI-CRW-NZSP, against motions of \ang{5} to \ang{90}.
+Holding $\bm{Q}$, $\bm{R}$ and the overshoot requirement common is what keeps
+them this close; an earlier task-space tuning with no overshoot limit and
+independently chosen weights differed by up to \ang{8}. The prediction of an
+identical steady state is only partly borne out at \SI{8}{\second}: the
+task-space PI-NZSP and PI-CRW-NZSP end \ang{0.11} and \ang{0.32} closer to the
+yaw command than their joint-space versions. In joint space a moderate yaw
+integrator is still unwinding its overshoot at \SI{8}{\second}; in task space
+the yaw integrator is effectively off, and proportional feedback alone settles
+the undisturbed yaw axis. Both would converge to the same point given time.
+
+\paragraph{Loaded plant.} On the plant with the payload, neither space is
+uniformly better. The task-space PI-CRW-NZSP ends far closer to the target
+than its joint-space version (\num{1.3} against \SI{7.7}{\milli\meter}), the
+PI-NZSP versions are nearly equal, and the joint-space PI-SDR is better
+(\num{2.4} against \SI{6.6}{\milli\meter}). These differences follow the
+retuned integrator weights rather than the choice of space: how strongly each
+design integrates the reach and height errors sets how quickly it removes the
+gravity disturbance within the \SI{8}{\second} run.
+
+\paragraph{Final hand accuracy.} As predicted, every NZSP-type design in both
+spaces ends \SI{1.3}{\milli\meter} short in reach on the nominal plant.
+Controlling the linear estimate $\bm{J}_{cyl}\delta\qvec$ of the hand position
+is not the same as controlling the hand position.
+
+\subsection{Why They Differ}
+
+The differences between the two versions of each PI design have four sources:
+\begin{enumerate}[leftmargin=*]
+\item \textbf{The integrators accumulate different quantities.} Joint-space
+integrators accumulate each joint error; task-space integrators accumulate
+reach, yaw and height errors, each a combination of the shoulder and elbow
+errors through $\bm{J}_{cyl}$.
+\item \textbf{The integrator weights were tuned separately.} With $\bm{Q}$ and
+$\bm{R}$ common, $\bm{Q}_I$ (and $\bm{S}$) are the only free weights, and each
+space found its own compromise between settling, overshoot and loaded error.
+\item \textbf{The yaw integrator.} It is effectively off in the task-space
+PI-NZSP and PI-CRW-NZSP and active in joint space, which changes the slowest
+closed-loop mode.
+\item \textbf{The requirements are measured in different coordinates.}
+Settling and overshoot are judged on joint angles in one case and on the hand
+position, through the nonlinear kinematics, in the other.
+\end{enumerate}
+None of these is a property of task space as such. With an invertible
+Jacobian, any task-space LQ design has a joint-space equivalent with transformed
+weights, $\bm{Q}_I^{\mathrm{joint}} = \bm{J}_{cyl}^T\bm{Q}_I\bm{J}_{cyl}$
+(no longer diagonal), and vice versa. The choice of space is a choice of the
+coordinates in which the designer writes the weights and the requirements.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_and_task_comparisons/joint_SDR_3DOF_vs_task_SDR_3DOF.pdf}
+\caption{SDR: task-space and joint-space designs on the correctly modeled
+plant. Left: joint angles. Right: task minus joint.}
+\label{fig:jvt_sdr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_and_task_comparisons/joint_PI_SDR_3DOF_vs_task_PI_SDR_3DOF.pdf}
+\caption{PI-SDR: task-space and joint-space designs on the correctly modeled
+plant. Left: joint angles. Right: task minus joint.}
+\label{fig:jvt_pisdr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_and_task_comparisons/joint_NZSP_3DOF_vs_task_NZSP_3DOF.pdf}
+\caption{NZSP: task-space and joint-space designs on the correctly modeled
+plant. Left: joint angles. Right: task minus joint.}
+\label{fig:jvt_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_and_task_comparisons/joint_PI_NZSP_3DOF_vs_task_PI_NZSP_3DOF.pdf}
+\caption{PI-NZSP: task-space and joint-space designs on the correctly modeled
+plant. Left: joint angles. Right: task minus joint.}
+\label{fig:jvt_pinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{results/joint_and_task_comparisons/joint_PI_CRW_NZSP_3DOF_vs_task_PI_CRW_NZSP_3DOF.pdf}
+\caption{PI-CRW-NZSP: task-space and joint-space designs on the correctly modeled
+plant. Left: joint angles. Right: task minus joint.}
+\label{fig:jvt_picrwnzsp}
+\end{figure}
+
+\subsection{When to Control in Task Space}
+
+For this arm at this pose, the two approaches deliver the same performance, so
+the choice rests on the task and the sensing rather than on the controller.
+
+\paragraph{Task space is preferable when:}
+\begin{itemize}[leftmargin=*]
+\item \textbf{The requirement is on the hand.} A pick-and-place tolerance in
+millimeters maps directly to task-space bands and weights. In joint space it
+must be translated through the Jacobian, and a joint-space band of 2\% does not
+correspond to a fixed hand tolerance.
+\item \textbf{The hand position is measured directly}, for example by vision or
+an external tracker. Integral action on a measured task error then removes
+kinematic and linearization errors, including the floor seen here, which no
+controller acting on joint angles can see.
+\item \textbf{Weights should have physical meaning.} Scaling the integrated
+errors to millimeters and degrees of hand motion made the weights directly
+comparable.
+\item \textbf{The arm is redundant.} With more joints than task coordinates,
+task-space control fixes the hand while leaving the extra freedom for secondary
+objectives; joint-space control must resolve the redundancy beforehand.
+\end{itemize}
+
+\paragraph{Joint space is preferable when:}
+\begin{itemize}[leftmargin=*]
+\item \textbf{The motion is defined in joint terms}, or the only measurements
+are the joint encoders, as here. Task-space control then adds a Jacobian
+without adding information.
+\item \textbf{The arm may approach a singularity.} $\bm{J}_{cyl}$ loses rank at
+the shoulder and elbow singularities (Eq.~\eqref{eq:detJ}); near them, task-space
+gains demand large joint motion for small hand motion, while joint-space
+control is unaffected.
+\item \textbf{The motion leaves the linearization.} $\bm{J}_{cyl}$ is evaluated
+once at the pick pose. Large pitch motions change it, so a task-space design
+would need gain scheduling or an updated Jacobian, while joint-space set points
+remain exact. Large yaw motions were only representable here because
+cylindrical coordinates make yaw exactly linear.
+\item \textbf{Simplicity matters.} Joint-space design needs no forward
+kinematics, no Jacobian and no coordinate choice.
+\end{itemize}
+
+%=======================================================================
+\section{Robustness Analysis}
+\label{sec:robust}
+%=======================================================================
+
+The time histories show how each design behaves on two plants, the design
+model and the loaded arm. Robustness analysis asks the broader question: how
+large a modeling error, of any kind, can each feedback loop tolerate, and how
+well does it reject disturbances and noise at each frequency? Because the
+arm has three coupled inputs, single-loop gain and phase margins are a poor
+measure; the multivariable answer comes from the singular values of the loop
+gain over frequency, the MIMO extension of the Bode magnitude plot.
+
+The analysis covers the joint-space designs. The SDR and PI-SDR were retuned
+so that their loops meet the frequency-domain requirements of
+Table~\ref{tab:freqreqs}, and the joint-space SDR and PI-SDR time histories
+of Section~\ref{sec:closedloop} use these retuned weights. The NZSP designs keep their original weights and are shown
+for comparison. The task-space designs, and the joint-versus-task comparisons,
+keep the original weights and are not analyzed here.
+
+\subsection{Loop Gain at the Plant Input}
+
+Every design is a state feedback $\bm{u} = -\bm{K}\bm{x}$ on a discrete model
+$(\bm{\Phi}, \bm{\Gamma})$, augmented with the integrators of the PI designs.
+Breaking the loop at the plant input, the torque command
+$\bm{\tau}_c$, gives the $3\times3$ loop gain
+\begin{equation}
+\bm{L}(z) = \bm{K}\,(z\bm{I} - \bm{\Phi})^{-1}\bm{\Gamma}, \qquad
+z = e^{j\omega T},\quad 0 < \omega \le \pi/T .
+\label{eq:loopgain}
+\end{equation}
+This is the product $\bm{K}\bm{G}$, with $\bm{G}(z) = (z\bm{I} -
+\bm{\Phi})^{-1}\bm{\Gamma}$ the transfer matrix from torque commands to states.
+The other order, $\bm{G}\bm{K}$, is $9\times9$ of rank three, so six of its
+singular values vanish and it carries no information. The plant input is also
+the physically relevant break point: errors in the torque constant, extra
+actuator lag and computational delay all act on $\bm{\tau}_c$ before it reaches
+the arm. The PI-CRW-NZSP is designed with the torque rate as its input; its
+loop is still cut at $\bm{\tau}_c$, with the integrator that forms
+$\bm{\tau}_c$ treated as part of the controller, so that all five loops are
+measured at the same point. The command term $\bm{N}\,\delta\bm{y}^*$ of the
+NZSP designs lies outside the loop, so $\bm{L}$ depends only on $\bm{K}$ and
+not on the command, step or sinusoid.
+
+\subsection{Reading the Singular-Value Plots}
+
+At each frequency, the singular values of $\bm{L}$ are its gains along its
+principal input directions: any input combination is amplified by at least
+$\underline\sigma(\bm{L})$ (orange, dashed) and at most $\bar\sigma(\bm{L})$
+(blue, solid). The singular values are sorted at every frequency, so
+each curve may change the joint combination it represents where two
+directions cross. The plots relate to the closed loop through the
+sensitivity $\bm{S} = (\bm{I}+\bm{L})^{-1}$ and the complementary sensitivity
+$\bm{T} = \bm{L}(\bm{I}+\bm{L})^{-1}$:
+\begin{equation}
+\bar\sigma(\bm{S}) \approx \frac{1}{\underline\sigma(\bm{L})} \quad
+\text{where } \bm{L} \text{ is large}, \qquad
+\bar\sigma(\bm{T}) \approx \bar\sigma(\bm{L}) \quad
+\text{where } \bm{L} \text{ is small}.
+\end{equation}
+A large $\underline\sigma(\bm{L})$ at low frequency therefore means that
+disturbances and parameter errors are strongly attenuated in every direction;
+a small $\bar\sigma(\bm{L})$ at high frequency means that noise and unmodeled
+dynamics are not amplified. The shaded regions are the keep-out zones of
+Table~\ref{tab:freqreqs}: $\underline\sigma(\bm{L})$ must stay above the
+left zone and $\bar\sigma(\bm{L})$ below the right one. The square marks the
+crossover $\omega_c$ of $\bar\sigma(\bm{L})$, and the dashed line the Nyquist
+frequency $\pi/T = \SI{1571}{\radian\per\second}$, above which the discrete
+response repeats. Table~\ref{tab:robust} collects the checks, the exact
+robust-stability measure $\max_\omega \bar\sigma(\bm{T})\,m(\omega)$, which must be
+below one, and the guaranteed multiloop margins from
+$\alpha = \min_\omega \underline\sigma(\bm{I}+\bm{L})$: gains between
+$1/(1+\alpha)$ and $1/(1-\alpha)$ and phase changes up to
+$\pm 2\sin^{-1}(\alpha/2)$, applied in all three channels at once, cannot
+destabilize the loop.
+
+\begin{table}[H]
+\centering
+\small
+\resizebox{\linewidth}{!}{\input{results/robustness/robustness_summary.tex}}
+\caption{Robustness of the five joint-space loops against
+Table~\ref{tab:freqreqs}. The requirements apply to the SDR and PI-SDR; the
+NZSP designs are shown for comparison. The low-frequency check includes the
+integral-action slope; the guaranteed margins hold for simultaneous
+perturbations of all three channels.}
+\label{tab:robust}
+\end{table}
+
+\subsection{Retuning the Regulators}
+
+With the weights tuned to the time-domain requirements alone, the SDR and
+PI-SDR crossed over at about \num{590} and \SI{230}{\radian\per\second}, far
+inside the unmodeled-dynamics zone, and the SDR's $\underline\sigma(\bm{L})$
+plateau sat at \SI{17.7}{\decibel}, below the attenuation bound. Two changes
+brought both loops inside the bounds.
+\begin{itemize}
+\item \emph{Lower high-frequency gain.} The weights on the joint rates and on
+the actuator torque states were reduced, and $\bm{R}$ raised relative to the
+angle weights. Feedback on the actuator torques passes the actuator lag
+unchanged up to its \SI{200}{\radian\per\second} corner, so it raised the
+high-frequency floor of the old loops.
+\item \emph{Balanced directions.} The elbow, with the lightest link and the
+largest input gain, set $\bar\sigma(\bm{L})$ at high frequency, while a
+shoulder-elbow combination set $\underline\sigma(\bm{L})$ at low frequency.
+Weighting the angles so that the joint combinations cross over together brings
+$\underline\sigma$ and $\bar\sigma$ within a factor of about three of each
+other at crossover, against up to two decades before.
+\end{itemize}
+In a pitch direction, the DC loop gain of the SDR is the ratio of the
+feedback stiffness to the gravity stiffness, so the \SI{20}{\decibel} plateau requires feedback ten times stiffer than gravity
+in every pitch direction. Together with the \SI{50}{\radian\per\second}
+crossover limit and the torque-rate limit, which the initial offset of
+Table~\ref{tab:reqs} brings to about \SI{970}{\newton\meter\per\second}, this
+leaves the SDR no diagonal weighting that also gives zero overshoot: the
+retuned SDR overshoots by 2.0\% in $\theta_2$ and 3.0\% in $\theta_3$. This
+was accepted as the cost of meeting the frequency-domain requirements; all
+other time-domain requirements are met. The retuned PI-SDR meets every
+requirement in both domains.
+
+\subsection{Results}
+
+\paragraph{Low frequency.} The retuned SDR's $\underline\sigma(\bm{L})$ is flat
+at \SI{20.3}{\decibel} below \SI{0.5}{\radian\per\second}, so it meets the
+attenuation bound: constant disturbances are reduced at least tenfold in every
+direction, but not removed. Without an integrator its slope is zero, which is
+why it fails the low-frequency check of Table~\ref{tab:robust}, and why the
+SDR droops under the payload. The largest singular value does rise at
+\SI{-20}{\decibel} per decade, because the yaw is a cyclic coordinate whose
+open-loop pole at the origin acts as a free integrator. The PI-SDR has a
+\SI{-20}{\decibel} per decade slope in every direction and
+$\underline\sigma(\bm{L}) \ge \SI{25.3}{\decibel}$ in the band, which is what
+removed the droop on the loaded plant. Of the comparison designs, only the
+PI-NZSP comes close, with the integral slope but \SI{19.3}{\decibel} at
+\SI{0.5}{\radian\per\second}; the NZSP and PI-CRW-NZSP sit near
+\SI{8}{\decibel}.
+
+\paragraph{Crossover and high frequency.} The SDR crosses over between
+\num{17.9} and \SI{48.2}{\radian\per\second} and the PI-SDR between
+\num{18.9} and \SI{48.0}{\radian\per\second}, both inside the
+\SIrange{1.5}{50}{\radian\per\second} window. Above
+\SI{50}{\radian\per\second}, $\bar\sigma(\bm{L})$ stays below the
+unmodeled-dynamics bound with about \SI{0.4}{\decibel} to spare, and the exact
+measure $\max_\omega \bar\sigma(\bm{T})\,m(\omega)$ is 0.30 and 0.33,
+well below one. The small plot margin and the large exact margin are
+consistent: the plot bound $\min(1, 1/m)$ also enforces the crossover limit,
+which is the binding constraint. Of the comparison designs, the PI-NZSP and
+PI-CRW-NZSP meet the crossover and high-frequency bounds, while the NZSP crosses
+over at \SI{82}{\radian\per\second}.
+
+\paragraph{Guaranteed margins.} The retuned SDR has $\alpha = 0.96$, gain
+margins of \num{-5.8} and \SI{+27.4}{\decibel} and $\pm\ang{57}$ of phase, and
+the PI-SDR $\alpha = 0.93$, \num{-5.7} and \SI{+23.1}{\decibel} and
+$\pm\ang{55}$, both close to the continuous LQ guarantee of
+\SI{-6}{\decibel} and \ang{60}. Before retuning they had $\alpha = 0.51$ and
+0.35; lowering the bandwidth recovered most of the guarantee that the sampling
+and the actuator lag had taken away. Of the comparison designs, the NZSP
+($\alpha = 0.83$) and PI-NZSP (0.95) meet the margin requirement, and the
+PI-CRW-NZSP (0.31) does not.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{results/robustness/joint_SDR_sigma.pdf}
+\caption{Singular values of the loop gain at the plant input: SDR, joint space, retuned.}
+\label{fig:sig_sdr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{results/robustness/joint_PI_SDR_sigma.pdf}
+\caption{Singular values of the loop gain at the plant input: PI-SDR, joint space, retuned.}
+\label{fig:sig_jpisdr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{results/robustness/joint_NZSP_sigma.pdf}
+\caption{Singular values of the loop gain at the plant input: NZSP, joint space (comparison).}
+\label{fig:sig_nzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{results/robustness/joint_PI_NZSP_sigma.pdf}
+\caption{Singular values of the loop gain at the plant input: PI-NZSP, joint space (comparison).}
+\label{fig:sig_jpinzsp}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{results/robustness/joint_PI_CRW_NZSP_sigma.pdf}
+\caption{Singular values of the loop gain at the plant input: PI-CRW-NZSP, joint space, cut at the torque command (comparison).}
+\label{fig:sig_jpicrw}
+\end{figure}
 
 %=======================================================================
 %  APPENDIX: numerical state-space models at the pick pose
@@ -1499,7 +3304,7 @@ feedback, and the unstable and marginal modes must be.
 
 This appendix collects the linearized state-space matrices at the pick pose
 of Section~\ref{sec:posechoice}, evaluated with and without the
-\SI{2}{\kilo\gram} payload of Section~12. The unloaded model is the design
+\SI{2}{\kilo\gram} payload of Section~\ref{sec:params}. The unloaded model is the design
 model; the loaded model is the plant used in the model-mismatch studies.
 
 Throughout, the state and input are
@@ -1535,7 +3340,8 @@ $N_3$ [\si{\newton\meter}] & 2.94300 & 8.82900 & 3.000 \\
 $\Izz(\qvec_e)$ [\si{\kilo\gram\meter\squared}] & 0.40893 & 0.81726 & 1.999 \\
 \bottomrule
 \end{tabular}
-\caption{Collected constants and the yaw inertia at the pick pose.}
+\caption{Collected constants and the yaw inertia at the pick pose. The
+unloaded values repeat Table~\ref{tab:constants}.}
 \label{tab:appconst}
 \end{table}
 
@@ -1622,23 +3428,5 @@ $\Izz(\qvec_e)$ [\si{\kilo\gram\meter\squared}] & 0.40893 & 0.81726 & 1.999 \\
 \end{equation}
 \begin{equation}\lambda(\bm{A}) = \{\, -3.6194,\ \ -1.3900\pm5.3762j,\ \ -0.6118,\ \ +0.0000,\ \ +1.2884 \,\}\ \si{\per\second}\end{equation}
 \noindent $\mathrm{cond}(\Mmat) = 10.0770$; right-half-plane poles: 1.\\
-
-\subsection{Summary}
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabular}{lccccc}
-\toprule
-Case & $\Izz$ & $\|\uvec_e\|$ [\si{\newton\meter}] &
-$\mathrm{cond}(\Mmat)$ & RHP & $\lambda_{\max}$ [\si{\per\second}] \\
-\midrule
-Unloaded & 0.4089 & 12.2723 & 11.61 & 1 & $+1.0692$ \\
-Loaded & 0.8173 & 21.3903 & 10.08 & 1 & $+1.2884$ \\
-\bottomrule
-\end{tabular}
-\caption{Summary at the pick pose. $\lambda_{\max}$ is the most unstable
-eigenvalue. Both cases are open-loop unstable.}
-\end{table}
 
 \end{document}

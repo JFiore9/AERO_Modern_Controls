@@ -56,7 +56,8 @@ D_log = [zeros(9,3); eye(3); B_aug(7:9,:)];
 prm = arm3Params();
 qe  = [0; 0.122803; -1.236478];                 % Pick pose [rad]
 [J, pe] = arm3Jacobian(qe, prm);
-H = [J, zeros(3,6)];                       % task-space output [m]
+Jcyl = [J(1,:); 1, 0, 0; J(3,:)];          % d(rho, theta1, z)/dq at theta1 = 0 (same output as the other task designs)
+H = [Jcyl, zeros(3,6)];                    % task-space output [m, rad, m]
 
 [~, m] = size(B);
 [p, n] = size(H);
@@ -65,29 +66,29 @@ H = [J, zeros(3,6)];                       % task-space output [m]
 % State weighting matrix 
 % (n x n) - square, # of states
 Q = eye(n);
-Q(1,1) = 993000;   % theta1, base yaw         
-Q(2,2) = 3450;   % theta2, shoulder         
-Q(3,3) = 108000;   % theta3, elbow            
-Q(4,4) = 0.5;     % theta1_dot               
-Q(5,5) = 0.5;     % theta2_dot               
-Q(6,6) = 470;     % theta3_dot               
-Q(7,7) = 3;     % tau1, base actuator
+Q(1,1) = 1000000;   % theta1, base yaw         
+Q(2,2) = 27400;   % theta2, shoulder         
+Q(3,3) = 150000;   % theta3, elbow            
+Q(4,4) = 134000;     % theta1_dot               
+Q(5,5) = 21.5;     % theta2_dot               
+Q(6,6) = 59;     % theta3_dot               
+Q(7,7) = 4;     % tau1, base actuator
 Q(8,8) = 0.5;     % tau2, shoulder actuator
-Q(9,9) = 3;     % tau3, elbow actuator
+Q(9,9) = 1;     % tau3, elbow actuator
 
 % Control weighting matrix 
 % (m x m) - square, # of controls
 R = eye(m);
-R(1,1) = 1360;   % tau1 command   
-R(2,2) = 1;   % tau2 command   
-R(3,3) = 54.5;   % tau3 command  
+R(1,1) = 3890;   % tau1 command   
+R(2,2) = 0.5;   % tau2 command   
+R(3,3) = 44.5;   % tau3 command  
 
 % Integral weighting matrix 
 % (p x p) - square, # of integrated/controlled outputs
 Qi = eye(p);
-Qi(1,1) = 5;       % theta1 Error
-Qi(2,2) = 0.5;       % theta2 Error
-Qi(3,3) = 0.5;       % theta3 Error
+Qi(1,1) = 0.049;       % theta1 Error
+Qi(2,2) = 26.6;       % theta2 Error
+Qi(3,3) = 0.00401;       % theta3 Error
 Di = diag(1./[2e-3, deg2rad(1.8), 0.6e-3]); Qi = Di'*Qi*Di;   % scale integrator errors to settling-band units (rho 2 mm, theta1 1.8 deg, z 0.6 mm): Qi entries above are per band, not per m or rad
 
 stepSize = 0.001;
